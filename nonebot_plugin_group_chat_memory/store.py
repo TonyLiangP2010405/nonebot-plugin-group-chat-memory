@@ -57,6 +57,8 @@ _SCHEMA_STATEMENTS = (
             CHECK (superuser_always_reply IN (0, 1)),
         meme_enabled INTEGER NOT NULL DEFAULT 1
             CHECK (meme_enabled IN (0, 1)),
+        enabled INTEGER NOT NULL DEFAULT 1
+            CHECK (enabled IN (0, 1)),
         updated_at TEXT NOT NULL
     )
     """,
@@ -208,6 +210,7 @@ class MemoryStore:
                     await self._ensure_groups_affection_settings(tx)
                     await self._ensure_groups_superuser_reply(tx)
                     await self._ensure_groups_meme_enabled(tx)
+                    await self._ensure_groups_enabled(tx)
                     await self._ensure_dimensions(tx)
                     if use_sqlite_vec:
                         await tx.execute(
@@ -454,6 +457,36 @@ class MemoryStore:
                 "VALUES (?, ?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET "
                 "meme_enabled = excluded.meme_enabled, "
                 "updated_at = excluded.updated_at",
+                (
+                    group_id,
+                    self._default_probability,
+                    self._default_hourly_limit,
+                    int(enabled),
+                    _format_timestamp(_utc_now()),
+                ),
+            )
+
+    async def get_group_enabled(self, group_id: int) -> bool:
+        """返回当前群是否启用本插件的群聊功能。"""
+        async with self._lock:
+            db = self._require_db()
+            cursor = await db.execute(
+                "SELECT enabled FROM groups WHERE group_id = ?", (group_id,)
+            )
+            row = await cursor.fetchone()
+            await cursor.close()
+        if row is None:
+            return True
+        return bool(row["enabled"])
+
+    async def set_group_enabled(self, group_id: int, enabled: bool) -> None:
+        """启用或关闭当前群的群聊功能（消息记录与回复）。"""
+        async with self._transaction() as db:
+            await db.execute(
+                "INSERT INTO groups"
+                "(group_id, probability, hourly_limit, enabled, updated_at) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET "
+                "enabled = excluded.enabled, updated_at = excluded.updated_at",
                 (
                     group_id,
                     self._default_probability,
@@ -966,6 +999,15 @@ class MemoryStore:
             await db.execute(
                 "ALTER TABLE groups ADD COLUMN meme_enabled INTEGER NOT NULL "
                 f"DEFAULT {int(self._default_meme_enabled)}"
+            )
+
+    async def _ensure_groups_enabled(self, db: aiosqlite.Connection) -> None:
+        cursor = await db.execute("PRAGMA table_info(groups)")
+        rows = await cursor.fetchall()
+        await cursor.close()
+        if not any(row["name"] == "enabled" for row in rows):
+            await db.execute(
+                "ALTER TABLE groups ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1"
             )
 
     async def _ensure_dimensions(self, db: aiosqlite.Connection) -> None:

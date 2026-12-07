@@ -930,3 +930,66 @@ class TestMemeEnabled:
             assert await store.get_probability(100) == pytest.approx(12.5)
         finally:
             await store.close()
+
+
+class TestGroupEnabled:
+    async def test_unknown_group_defaults_to_enabled(self, store):
+        assert await store.get_group_enabled(100) is True
+
+    async def test_set_and_get_group_enabled(self, store):
+        await store.set_group_enabled(100, False)
+
+        assert await store.get_group_enabled(100) is False
+        assert await store.get_group_enabled(200) is True
+
+    async def test_group_enabled_survives_restart(self, tmp_path):
+        config = make_config(tmp_path)
+        first = await open_store(config)
+        try:
+            await first.set_group_enabled(100, False)
+        finally:
+            await first.close()
+
+        second = await open_store(config)
+        try:
+            assert await second.get_group_enabled(100) is False
+        finally:
+            await second.close()
+
+    async def test_switching_group_keeps_other_settings(self, store):
+        await store.set_probability(100, 12.5)
+        await store.set_hourly_limit(100, 42)
+
+        await store.set_group_enabled(100, False)
+        await store.set_group_enabled(100, True)
+
+        assert await store.get_group_enabled(100) is True
+        assert await store.get_probability(100) == pytest.approx(12.5)
+        assert await store.get_hourly_limit(100) == 42
+
+    async def test_legacy_database_gains_group_enabled_column(self, tmp_path):
+        path = tmp_path / "legacy-enabled.db"
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute(
+                "CREATE TABLE groups ("
+                "group_id INTEGER PRIMARY KEY, "
+                "probability REAL NOT NULL DEFAULT 0, "
+                "updated_at TEXT NOT NULL)"
+            )
+            connection.execute(
+                "INSERT INTO groups(group_id, probability, updated_at) "
+                "VALUES (100, 12.5, 'now')"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        store = await open_store(make_config(tmp_path, filename="legacy-enabled.db"))
+        try:
+            assert await store.get_group_enabled(100) is True
+            await store.set_group_enabled(100, False)
+            assert await store.get_group_enabled(100) is False
+            assert await store.get_probability(100) == pytest.approx(12.5)
+        finally:
+            await store.close()

@@ -140,6 +140,8 @@ async def runtime(monkeypatch):
     set_superuser_always_reply = AsyncMock()
     get_meme_enabled = AsyncMock(return_value=True)
     set_meme_enabled = AsyncMock()
+    get_group_enabled = AsyncMock(return_value=True)
+    set_group_enabled = AsyncMock()
     is_always_reply = AsyncMock(return_value=False)
     add_always_reply = AsyncMock(return_value=True)
     remove_always_reply = AsyncMock(return_value=True)
@@ -186,6 +188,8 @@ async def runtime(monkeypatch):
     )
     monkeypatch.setattr(handlers.store, "get_meme_enabled", get_meme_enabled)
     monkeypatch.setattr(handlers.store, "set_meme_enabled", set_meme_enabled)
+    monkeypatch.setattr(handlers.store, "get_group_enabled", get_group_enabled)
+    monkeypatch.setattr(handlers.store, "set_group_enabled", set_group_enabled)
     monkeypatch.setattr(handlers.store, "consume_request_slot", consume_request_slot)
     monkeypatch.setattr(handlers.store, "is_always_reply", is_always_reply)
     monkeypatch.setattr(handlers.store, "add_always_reply", add_always_reply)
@@ -261,6 +265,8 @@ async def runtime(monkeypatch):
             set_superuser_always_reply=set_superuser_always_reply,
             get_meme_enabled=get_meme_enabled,
             set_meme_enabled=set_meme_enabled,
+            get_group_enabled=get_group_enabled,
+            set_group_enabled=set_group_enabled,
             consume_request_slot=consume_request_slot,
             is_always_reply=is_always_reply,
             add_always_reply=add_always_reply,
@@ -1573,6 +1579,163 @@ async def test_superuser_reply_switch_requires_superuser(app: App, runtime):
         ctx.should_finished(handlers.superuser_reply_matcher)
 
     runtime.set_superuser_always_reply.assert_not_awaited()
+
+
+async def test_group_switch_query_reports_enabled_state(app: App, runtime):
+    event = make_group_event("/群聊开关", user_id=SUPERUSER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(
+            event, "当前群群聊功能：已开启", result=None, bot=bot
+        )
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.group_switch_matcher)
+
+    runtime.get_group_enabled.assert_awaited_once_with(GROUP_ID)
+    runtime.set_group_enabled.assert_not_awaited()
+
+
+async def test_group_switch_query_reports_disabled_state(app: App, runtime):
+    runtime.get_group_enabled.return_value = False
+    event = make_group_event("/群聊开关", user_id=SUPERUSER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(
+            event, "当前群群聊功能：已关闭", result=None, bot=bot
+        )
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.group_switch_matcher)
+
+
+@pytest.mark.parametrize(
+    ("value", "enabled", "reply"),
+    [
+        ("开", True, "已开启当前群群聊功能。"),
+        ("ON", True, "已开启当前群群聊功能。"),
+        (
+            "关",
+            False,
+            "已关闭当前群群聊功能，本群不再记录消息，也不再回复。",
+        ),
+        ("off", False, "已关闭当前群群聊功能，本群不再记录消息，也不再回复。"),
+    ],
+)
+async def test_group_switch_setting(app: App, runtime, value, enabled, reply):
+    event = make_group_event(f"/群聊开关 {value}", user_id=SUPERUSER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(event, reply, result=None, bot=bot)
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.group_switch_matcher)
+
+    runtime.set_group_enabled.assert_awaited_once_with(GROUP_ID, enabled)
+
+
+async def test_group_switch_alias_works(app: App, runtime):
+    event = make_group_event("/插件开关 关", user_id=SUPERUSER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(
+            event,
+            "已关闭当前群群聊功能，本群不再记录消息，也不再回复。",
+            result=None,
+            bot=bot,
+        )
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.group_switch_matcher)
+
+    runtime.set_group_enabled.assert_awaited_once_with(GROUP_ID, False)
+
+
+async def test_group_switch_rejects_unknown_value(app: App, runtime):
+    event = make_group_event("/群聊开关 可能吧", user_id=SUPERUSER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(
+            event, "开关参数只能是“开”或“关”。", result=None, bot=bot
+        )
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.group_switch_matcher)
+
+    runtime.set_group_enabled.assert_not_awaited()
+
+
+async def test_group_switch_requires_superuser(app: App, runtime):
+    event = make_group_event("/群聊开关 关", user_id=USER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(event, handlers.PERMISSION_DENIED, result=None, bot=bot)
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.group_switch_matcher)
+
+    runtime.set_group_enabled.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "普通群消息",
+        MessageSegment.at(BOT_ID) + " 在吗",
+    ],
+)
+async def test_disabled_group_ignores_messages_completely(
+    app: App, runtime, monkeypatch, content
+):
+    runtime.get_group_enabled.return_value = False
+    coordinator = use_random(monkeypatch, 0.0)
+
+    try:
+        async with app.test_matcher() as ctx:
+            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+            ctx.receive_event(
+                bot, make_group_event(content, user_id=SUPERUSER_ID)
+            )
+            await ctx.run()
+    finally:
+        await coordinator.close()
+
+    runtime.get_group_enabled.assert_awaited_once_with(GROUP_ID)
+    runtime.record.assert_not_awaited()
+    runtime.consume_request_slot.assert_not_awaited()
+    runtime.complete.assert_not_awaited()
+    runtime.meme.fetch.assert_not_awaited()
+
+
+async def test_disabled_group_can_be_switched_back_on(app: App, runtime):
+    runtime.get_group_enabled.return_value = False
+    event = make_group_event("/群聊开关 开", user_id=SUPERUSER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(event, "已开启当前群群聊功能。", result=None, bot=bot)
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.group_switch_matcher)
+
+    runtime.set_group_enabled.assert_awaited_once_with(GROUP_ID, True)
+
+
+async def test_voice_command_is_refused_in_disabled_group(app: App, runtime):
+    runtime.get_group_enabled.return_value = False
+    event = make_group_event(
+        "/语音",
+        user_id=SUPERUSER_ID,
+        reply=quoted_reply("要被朗读的消息"),
+    )
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(event, handlers.GROUP_DISABLED_NOTICE, result=None, bot=bot)
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.voice_matcher)
+
+    runtime.complete.assert_not_awaited()
+    runtime.record.assert_not_awaited()
 
 
 async def test_superuser_switch_off_falls_back_to_group_probability(

@@ -53,6 +53,10 @@ INVALID_AFFECTION_PROBABILITY = "好感榜触发概率需为 0～100 的数字�
 INVALID_AFFECTION_SWITCH = "开关参数只能是“开”或“关”。"
 INVALID_SUPERUSER_REPLY_SWITCH = "开关参数只能是“开”或“关”。"
 INVALID_MEME_SWITCH = "开关参数只能是“开”或“关”。"
+INVALID_GROUP_SWITCH = "开关参数只能是“开”或“关”。"
+GROUP_DISABLED_NOTICE = (
+    "本群的群聊功能已关闭，先发送 /群聊开关 开 恢复。"
+)
 MEME_GLOBALLY_DISABLED = (
     "全局表情包已被 GROUP_CHAT_MEMORY_MEME_ENABLED=false 关闭，先在 .env 中打开。"
 )
@@ -1001,6 +1005,13 @@ affection_switch_matcher = on_command(
 meme_switch_matcher = on_command(
     "表情包开关", rule=_eligible_group_message, priority=-1001, block=True
 )
+group_switch_matcher = on_command(
+    "群聊开关",
+    aliases={"插件开关"},
+    rule=_eligible_group_message,
+    priority=-1001,
+    block=True,
+)
 superuser_reply_matcher = on_command(
     "超管必回", rule=_eligible_group_message, priority=-1001, block=True
 )
@@ -1174,6 +1185,32 @@ async def handle_meme_switch(
     await meme_switch_matcher.finish(INVALID_MEME_SWITCH)
 
 
+@group_switch_matcher.handle()
+async def handle_group_switch(
+    bot: Bot,
+    event: GroupMessageEvent,
+    args: Annotated[Message, CommandArg()],
+) -> None:
+    if not await SUPERUSER(bot, event):
+        await group_switch_matcher.finish(PERMISSION_DENIED)
+
+    text = args.extract_plain_text().strip().lower()
+    if not text:
+        enabled = await store.get_group_enabled(event.group_id)
+        await group_switch_matcher.finish(
+            f"当前群群聊功能：{'已开启' if enabled else '已关闭'}"
+        )
+    if text in AFFECTION_SWITCH_ON:
+        await store.set_group_enabled(event.group_id, True)
+        await group_switch_matcher.finish("已开启当前群群聊功能。")
+    if text in AFFECTION_SWITCH_OFF:
+        await store.set_group_enabled(event.group_id, False)
+        await group_switch_matcher.finish(
+            "已关闭当前群群聊功能，本群不再记录消息，也不再回复。"
+        )
+    await group_switch_matcher.finish(INVALID_GROUP_SWITCH)
+
+
 def _target_user_ids(args: Message) -> list[int]:
     """从命令参数中提取目标 QQ：支持 @ 群友和直接写号码。"""
     targets: list[int] = []
@@ -1281,6 +1318,8 @@ async def handle_voice_list(
 async def handle_voice(bot: Bot, event: GroupMessageEvent) -> None:
     if not await SUPERUSER(bot, event):
         await voice_matcher.finish(PERMISSION_DENIED)
+    if not await store.get_group_enabled(event.group_id):
+        await voice_matcher.finish(GROUP_DISABLED_NOTICE)
     if not _voice_configured():
         await voice_matcher.finish(_voice_not_configured_notice())
     if event.reply is None:
@@ -1450,6 +1489,8 @@ async def _affection_probability(event: GroupMessageEvent) -> float:
 
 @group_message_matcher.handle()
 async def handle_group_message(bot: Bot, event: GroupMessageEvent) -> None:
+    if not await store.get_group_enabled(event.group_id):
+        return
     explicit_at = any(
         segment.type == "at" and segment.data.get("qq") == str(bot.self_id)
         for segment in event.message
