@@ -1,6 +1,6 @@
 [project]
 name = "nonebot-plugin-group-chat-memory"
-version = "0.2.0"
+version = "0.3.0"
 description = "为 NoneBot2 群聊提供共享长期记忆和名单白名单回复：只有 /必回名单 成员与 SUPERUSER 会得到回应，支持概率触发、DeepSeek 语音、B站视频和表情包"
 readme = "README.md"
 authors = [{ name = "TonyLiangP2010405" }]
