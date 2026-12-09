@@ -13,8 +13,6 @@ import aiosqlite
 import sqlite_vec
 
 from .config import (
-    DEFAULT_AFFECTION_ENABLED,
-    DEFAULT_AFFECTION_PROBABILITY,
     DEFAULT_SUPERUSER_ALWAYS_REPLY,
     RUNTIME_CONFIG_DEFAULTS,
     Config,
@@ -49,10 +47,6 @@ _SCHEMA_STATEMENTS = (
             CHECK (probability >= 0 AND probability <= 100),
         hourly_limit INTEGER NOT NULL DEFAULT 10
             CHECK (hourly_limit >= 1 AND hourly_limit <= 10000),
-        affection_enabled INTEGER NOT NULL DEFAULT 1
-            CHECK (affection_enabled IN (0, 1)),
-        affection_probability REAL NOT NULL DEFAULT 30
-            CHECK (affection_probability >= 0 AND affection_probability <= 100),
         superuser_always_reply INTEGER NOT NULL DEFAULT 1
             CHECK (superuser_always_reply IN (0, 1)),
         meme_enabled INTEGER NOT NULL DEFAULT 1
@@ -78,13 +72,6 @@ _SCHEMA_STATEMENTS = (
         display_name TEXT NOT NULL DEFAULT '',
         created_at TEXT NOT NULL,
         PRIMARY KEY (group_id, user_id)
-    )
-    """,
-    """
-    CREATE TABLE IF NOT EXISTS voice_references (
-        name TEXT PRIMARY KEY,
-        source TEXT NOT NULL UNIQUE,
-        created_at TEXT NOT NULL
     )
     """,
     """
@@ -159,8 +146,6 @@ class MemoryStore:
         self._dimensions = config.group_chat_memory_embedding_dimensions
         self._default_probability = config.group_chat_memory_default_probability
         self._default_hourly_limit = config.group_chat_memory_hourly_request_limit
-        self._default_affection_enabled = DEFAULT_AFFECTION_ENABLED
-        self._default_affection_probability = DEFAULT_AFFECTION_PROBABILITY
         self._default_superuser_always_reply = DEFAULT_SUPERUSER_ALWAYS_REPLY
         self._default_meme_enabled = config.group_chat_memory_meme_enabled
         self._db: aiosqlite.Connection | None = None
@@ -207,7 +192,6 @@ class MemoryStore:
                     for statement in _SCHEMA_STATEMENTS:
                         await tx.execute(statement)
                     await self._ensure_groups_hourly_limit(tx)
-                    await self._ensure_groups_affection_settings(tx)
                     await self._ensure_groups_superuser_reply(tx)
                     await self._ensure_groups_meme_enabled(tx)
                     await self._ensure_groups_enabled(tx)
@@ -334,71 +318,6 @@ class MemoryStore:
                     group_id,
                     self._default_probability,
                     limit,
-                    _format_timestamp(_utc_now()),
-                ),
-            )
-
-    async def get_affection_enabled(self, group_id: int) -> bool:
-        """返回当前群是否启用好感榜成员额外触发。"""
-        async with self._lock:
-            db = self._require_db()
-            cursor = await db.execute(
-                "SELECT affection_enabled FROM groups WHERE group_id = ?", (group_id,)
-            )
-            row = await cursor.fetchone()
-            await cursor.close()
-        if row is None:
-            return self._default_affection_enabled
-        return bool(row["affection_enabled"])
-
-    async def set_affection_enabled(self, group_id: int, enabled: bool) -> None:
-        """启用或关闭当前群的好感榜成员额外触发。"""
-        async with self._transaction() as db:
-            await db.execute(
-                "INSERT INTO groups"
-                "(group_id, probability, hourly_limit, affection_enabled, updated_at) "
-                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET "
-                "affection_enabled = excluded.affection_enabled, "
-                "updated_at = excluded.updated_at",
-                (
-                    group_id,
-                    self._default_probability,
-                    self._default_hourly_limit,
-                    int(enabled),
-                    _format_timestamp(_utc_now()),
-                ),
-            )
-
-    async def get_affection_probability(self, group_id: int) -> float:
-        """返回当前群好感榜成员的额外触发概率。"""
-        async with self._lock:
-            db = self._require_db()
-            cursor = await db.execute(
-                "SELECT affection_probability FROM groups WHERE group_id = ?", (group_id,)
-            )
-            row = await cursor.fetchone()
-            await cursor.close()
-        if row is None:
-            return self._default_affection_probability
-        return float(row["affection_probability"])
-
-    async def set_affection_probability(self, group_id: int, value: float) -> None:
-        """设置当前群好感榜成员的额外触发概率，取值必须在 0 到 100 之间。"""
-        probability = float(value)
-        if not math.isfinite(probability) or not 0.0 <= probability <= 100.0:
-            raise ValueError("好感榜触发概率必须是 0 到 100 之间的数值。")
-        async with self._transaction() as db:
-            await db.execute(
-                "INSERT INTO groups"
-                "(group_id, probability, hourly_limit, affection_probability, updated_at) "
-                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET "
-                "affection_probability = excluded.affection_probability, "
-                "updated_at = excluded.updated_at",
-                (
-                    group_id,
-                    self._default_probability,
-                    self._default_hourly_limit,
-                    probability,
                     _format_timestamp(_utc_now()),
                 ),
             )
@@ -639,46 +558,6 @@ class MemoryStore:
             rows = await cursor.fetchall()
             await cursor.close()
         return [(int(row["user_id"]), str(row["display_name"])) for row in rows]
-
-    async def list_voice_references(self) -> list[tuple[str, str]]:
-        """返回已保存的语音参考预设 (名称, 来源)，按添加顺序排列。"""
-        async with self._lock:
-            db = self._require_db()
-            cursor = await db.execute(
-                "SELECT name, source FROM voice_references ORDER BY created_at, name"
-            )
-            rows = await cursor.fetchall()
-            await cursor.close()
-        return [(str(row["name"]), str(row["source"])) for row in rows]
-
-    async def add_voice_reference(self, name: str, source: str) -> bool:
-        """保存或覆盖一条语音参考预设；返回是否新增（同名时更新来源）。"""
-        async with self._transaction() as db:
-            cursor = await db.execute(
-                "SELECT 1 FROM voice_references WHERE name = ?", (name,)
-            )
-            existed = await cursor.fetchone() is not None
-            await cursor.close()
-            await db.execute(
-                "DELETE FROM voice_references WHERE source = ? AND name <> ?",
-                (source, name),
-            )
-            await db.execute(
-                "INSERT INTO voice_references(name, source, created_at) VALUES (?, ?, ?) "
-                "ON CONFLICT(name) DO UPDATE SET source = excluded.source",
-                (name, source, _format_timestamp(_utc_now())),
-            )
-        return not existed
-
-    async def remove_voice_reference(self, name: str) -> bool:
-        """删除一条语音参考预设，返回是否真的删除了记录。"""
-        async with self._transaction() as db:
-            cursor = await db.execute(
-                "DELETE FROM voice_references WHERE name = ?", (name,)
-            )
-            removed = cursor.rowcount
-            await cursor.close()
-        return bool(removed)
 
     async def list_groups(self) -> list[tuple[int, int, str | None]]:
         """返回插件记录过的群：(群号, 消息数, 最后一条消息时间)，最近活跃在前。"""
@@ -963,22 +842,6 @@ class MemoryStore:
             await db.execute(
                 f"ALTER TABLE groups ADD COLUMN hourly_limit INTEGER NOT NULL DEFAULT "
                 f"{self._default_hourly_limit}"
-            )
-
-    async def _ensure_groups_affection_settings(self, db: aiosqlite.Connection) -> None:
-        cursor = await db.execute("PRAGMA table_info(groups)")
-        rows = await cursor.fetchall()
-        await cursor.close()
-        columns = {row["name"] for row in rows}
-        if "affection_enabled" not in columns:
-            await db.execute(
-                "ALTER TABLE groups ADD COLUMN affection_enabled INTEGER NOT NULL "
-                f"DEFAULT {int(self._default_affection_enabled)}"
-            )
-        if "affection_probability" not in columns:
-            await db.execute(
-                "ALTER TABLE groups ADD COLUMN affection_probability REAL NOT NULL "
-                f"DEFAULT {self._default_affection_probability}"
             )
 
     async def _ensure_groups_superuser_reply(self, db: aiosqlite.Connection) -> None:

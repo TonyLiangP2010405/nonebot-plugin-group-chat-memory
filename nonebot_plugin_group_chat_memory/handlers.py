@@ -7,7 +7,6 @@ import re
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Annotated
 from urllib.parse import urlparse
 from weakref import WeakKeyDictionary
@@ -26,12 +25,10 @@ from nonebot.exception import StopPropagation
 from nonebot.params import CommandArg
 from nonebot.permission import SUPERUSER
 
-from .affection import AffectionLeaderboard
 from .api import ChatAPIError, ChatClient, EmbeddingClient
 from .bilibili import BilibiliClient, BilibiliVideo, decide_video, video_card_text
 from .config import (
     DEFAULT_TTS_VOICE_ID,
-    TTS_PROVIDERS,
     TTS_VOICES,
     get_settings,
 )
@@ -41,7 +38,7 @@ from .memory import MemoryWriter
 from .models import Message as MemoryMessage
 from .replies import ReplyCoordinator
 from .store import MemoryStore
-from .tts import QwenTTSClient, TTSClient
+from .tts import TTSClient
 
 logger = logging.getLogger(__name__)
 
@@ -49,14 +46,10 @@ GENERIC_REPLY_ERROR = "暂时无法生成回复，请稍后再试。"
 PERMISSION_DENIED = "仅 SUPERUSER 可执行此命令。"
 INVALID_PROBABILITY = "概率需为 0～100 的数字，最多一位小数。"
 INVALID_HOURLY_LIMIT = "每小时请求上限必须是 1 到 10000 的整数。"
-INVALID_AFFECTION_PROBABILITY = "好感榜触发概率需为 0～100 的数字，最多一位小数。"
-INVALID_AFFECTION_SWITCH = "开关参数只能是“开”或“关”。"
 INVALID_SUPERUSER_REPLY_SWITCH = "开关参数只能是“开”或“关”。"
 INVALID_MEME_SWITCH = "开关参数只能是“开”或“关”。"
 INVALID_GROUP_SWITCH = "开关参数只能是“开”或“关”。"
-GROUP_DISABLED_NOTICE = (
-    "本群的群聊功能已关闭，先发送 /群聊开关 开 恢复。"
-)
+GROUP_DISABLED_NOTICE = "本群的群聊功能已关闭，先发送 /群聊开关 开 恢复。"
 MEME_GLOBALLY_DISABLED = (
     "全局表情包已被 GROUP_CHAT_MEMORY_MEME_ENABLED=false 关闭，先在 .env 中打开。"
 )
@@ -70,52 +63,7 @@ VOICE_LIST_USAGE = (
 )
 VOICE_USAGE = "请引用一条文字消息，再发送 /语音。"
 VOICE_NOT_CONFIGURED = "语音合成未配置，请 SUPERUSER 私聊发送 /设置语音密钥。"
-QWEN_VOICE_NOT_CONFIGURED = (
-    "Qwen 语音未配置完整，请私聊 SUPERUSER 设置"
-    " /设置阿里云密钥、/设置阿里云空间 和 /设置语音参考。"
-)
 INVALID_VOICE_ID = "语音音色只能是 stella（女声）或 tide（男声）。"
-INVALID_VOICE_MODEL = "语音模型只能是 deepseek 或 qwen。"
-INVALID_QWEN_WORKSPACE = "阿里云百炼业务空间 ID 只能包含字母、数字、下划线和短横线。"
-INVALID_QWEN_REFERENCE = (
-    "参考音频需为 http(s) URL，或服务器上的 WAV/MP3/OGG 文件路径，且不超过 10 MB。"
-)
-QWEN_REFERENCE_USAGE = (
-    "用法：/设置语音参考（查看列表）｜/设置语音参考 <URL或路径>（直接设置）｜"
-    "/设置语音参考 添加 <名称> <URL或路径>｜/设置语音参考 切换 <序号或名称>｜"
-    "/设置语音参考 删除 <序号或名称>｜/设置语音参考 清除"
-)
-QWEN_REFERENCE_NOT_FOUND = "没有这个语音参考，先发送 /设置语音参考 查看列表。"
-QWEN_REFERENCE_NAME_LIMIT = 20
-QWEN_REFERENCE_MAX_BYTES = 10 * 1024 * 1024
-VOICE_PROVIDER_ALIASES = {
-    "deepseek": "deepseek",
-    "deepseek-tts": "deepseek",
-    "deepseek tts": "deepseek",
-    "qwen": "qwen",
-    "qwen-audio": "qwen",
-    "qwen-audio-3.1-tts-next": "qwen",
-    "阿里云": "qwen",
-    "阿里": "qwen",
-    "通义": "qwen",
-}
-QWEN_REFERENCE_SUFFIXES = {".wav", ".mp3", ".ogg", ".opus"}
-MANTOU_VOICE_FILENAME = "mantou_voice.wav"
-MANTOU_VOICE_DESCRIPTION = (
-    "一位元气、奶声奶气的高音少女音，像动漫里活泼的小女孩角色，"
-    "音色清亮、软萌、略带俏皮，语速稍快，情绪开朗，"
-    "不要播音腔，不要气声，不要背景音乐和音效。"
-)
-MANTOU_VOICE_SAMPLE = (
-    "确实，今天这局打得有点抽象。刚才那波我明明想撤，结果手一抖又冲上去了。"
-    "没事，输了就输了，明天再战。你们也别笑，换你们上也一样。"
-    "行了，先吃饭，吃完再说。"
-)
-VOICE_SAMPLE_NOT_CONFIGURED = (
-    "生成馒头音色需要先配置千问 API Key：私聊发送 /设置阿里云密钥。"
-)
-VOICE_SAMPLE_FAILED = "馒头音色生成失败，请稍后重试或检查阿里云配置。"
-VOICE_EXPORT_MISSING = "还没有生成馒头音色，请先私聊发送 /生成馒头音色。"
 VOICE_ALIASES = {
     "stella": "stella",
     "女声": "stella",
@@ -134,12 +82,12 @@ PRIVATE_GROUP_CHOICE_LIMIT = 50
 CANCEL_NOTICE = "已取消必回名单操作。"
 VOICE_CANCEL_NOTICE = "已取消语音名单操作。"
 NO_KNOWN_GROUP = "还没有任何群的聊天记录，先在群里用一次机器人再试。"
-AFFECTION_SWITCH_ON = {"开", "开启", "on", "1", "true"}
-AFFECTION_SWITCH_OFF = {"关", "关闭", "off", "0", "false"}
+SWITCH_ON = {"开", "开启", "on", "1", "true"}
+SWITCH_OFF = {"关", "关闭", "off", "0", "false"}
 RATE_LIMIT_NOTICE = "本群本小时请求次数已用完，请稍后再来。"
 PROBABILITY_PATTERN = re.compile(r"(?:100(?:\.0)?|\d{1,2}(?:\.\d)?)")
 SECRET_COMMAND_LOG_PATTERN = re.compile(
-    r"(设置聊天密钥|设置向量密钥|设置语音密钥|设置阿里云密钥)\s+[^\r\n]*"
+    r"(设置聊天密钥|设置向量密钥|设置语音密钥)\s+[^\r\n]*"
 )
 
 
@@ -156,7 +104,6 @@ writer = MemoryWriter(config, store, embedding_client)
 context_builder = ContextBuilder(config, store, embedding_client)
 chat_client = ChatClient(config)
 tts_client = TTSClient(config)
-qwen_tts_client = QwenTTSClient(config)
 meme_provider: MemeProvider
 
 
@@ -178,7 +125,6 @@ async def startup() -> None:
     await store.open()
     config.apply_runtime_config(await store.get_runtime_config())
     _refresh_meme_provider()
-    await _register_current_reference()
     writer.start()
 
 
@@ -208,37 +154,8 @@ def _voice_label(voice_id: str) -> str:
     return TTS_VOICES.get(voice_id.strip().lower(), TTS_VOICES[DEFAULT_TTS_VOICE_ID])
 
 
-def _voice_provider() -> str:
-    provider = config.group_chat_memory_tts_provider.strip().lower()
-    return provider if provider in TTS_PROVIDERS else "deepseek"
-
-
-def _provider_label(provider: str) -> str:
-    return TTS_PROVIDERS.get(provider, TTS_PROVIDERS["deepseek"])
-
-
 def _voice_configured() -> bool:
-    if _voice_provider() == "qwen":
-        return bool(
-            config.group_chat_memory_qwen_api_key.get_secret_value().strip()
-            and config.group_chat_memory_qwen_reference.strip()
-        )
     return bool(config.group_chat_memory_tts_api_key.get_secret_value().strip())
-
-
-def _voice_not_configured_notice() -> str:
-    if _voice_provider() == "qwen":
-        return QWEN_VOICE_NOT_CONFIGURED
-    return VOICE_NOT_CONFIGURED
-
-
-def _reference_label(reference: str) -> str:
-    value = reference.strip()
-    if not value:
-        return "未配置"
-    if value.lower().startswith(("http://", "https://")):
-        return "已配置（URL）"
-    return f"已配置（{Path(value).name}）"
 
 
 async def _record_bot_reply(bot: Bot, group_id: int, text: str) -> None:
@@ -254,29 +171,18 @@ async def _record_bot_reply(bot: Bot, group_id: int, text: str) -> None:
 
 
 async def _reply_permissions(group_id: int, user_id: int) -> tuple[bool, bool]:
-    """返回 (能否语音, 能否视频)。
-
-    语音只给好感榜榜一；视频放宽到好感榜前 N 名（默认 3）与语音名单成员，
-    名单里的固定群友两种形式都能用。
-    """
-    if await store.is_voice_member(group_id, user_id):
-        return True, True
-    if await affection_leaderboard.is_top_member(group_id, user_id, limit=1):
-        return True, True
-    limit = config.group_chat_memory_video_rank_limit
-    return False, await affection_leaderboard.is_top_member(group_id, user_id, limit=limit)
+    """返回 (能否语音, 能否视频)；两项都只由 /语音名单 决定。"""
+    member = await store.is_voice_member(group_id, user_id)
+    return member, member
 
 
 async def _synthesize(text: str) -> bytes | None:
-    provider = _voice_provider()
     try:
-        if provider == "qwen":
-            return await qwen_tts_client.synthesize(text)
         return await tts_client.synthesize(
             text, voice_id=config.group_chat_memory_tts_voice_id
         )
     except Exception as exc:
-        logger.warning("语音合成失败（%s）：%s", provider, type(exc).__name__)
+        logger.warning("语音合成失败：%s", type(exc).__name__)
         return None
 
 
@@ -372,7 +278,6 @@ async def reply(group_id: int, message: MemoryMessage) -> None:
 
 
 coordinator = ReplyCoordinator(store, reply)
-affection_leaderboard = AffectionLeaderboard()
 bilibili_client = BilibiliClient()
 
 
@@ -486,12 +391,8 @@ async def apply_setting(key: str, value: str) -> None:
             "chat_api_key": config.group_chat_memory_chat_api_key.get_secret_value(),
             "chat_model": config.group_chat_memory_chat_model,
             "embedding_api_key": config.group_chat_memory_embedding_api_key.get_secret_value(),
-            "tts_provider": config.group_chat_memory_tts_provider,
             "tts_api_key": config.group_chat_memory_tts_api_key.get_secret_value(),
             "tts_voice_id": config.group_chat_memory_tts_voice_id,
-            "qwen_api_key": config.group_chat_memory_qwen_api_key.get_secret_value(),
-            "qwen_workspace_id": config.group_chat_memory_qwen_workspace_id,
-            "qwen_reference": config.group_chat_memory_qwen_reference,
             "apihz_id": config.group_chat_memory_apihz_id,
             "apihz_key": config.group_chat_memory_apihz_key.get_secret_value(),
         }
@@ -508,12 +409,6 @@ chat_model_matcher = on_command("设置聊天模型", priority=-1001, block=True
 embedding_key_matcher = on_command("设置向量密钥", priority=-1001, block=True)
 voice_key_matcher = on_command("设置语音密钥", priority=-1001, block=True)
 voice_id_matcher = on_command("设置语音音色", priority=-1001, block=True)
-voice_model_matcher = on_command("设置语音模型", priority=-1001, block=True)
-qwen_key_matcher = on_command("设置阿里云密钥", priority=-1001, block=True)
-qwen_workspace_matcher = on_command("设置阿里云空间", priority=-1001, block=True)
-qwen_reference_matcher = on_command("设置语音参考", priority=-1001, block=True)
-mantou_voice_matcher = on_command("生成馒头音色", priority=-1001, block=True)
-export_mantou_voice_matcher = on_command("导出馒头音色", priority=-1001, block=True)
 meme_id_matcher = on_command("设置表情包ID", priority=-1001, block=True)
 meme_key_matcher = on_command("设置表情包密钥", priority=-1001, block=True)
 model_config_matcher = on_command("模型配置", priority=-1001, block=True)
@@ -618,335 +513,6 @@ async def handle_voice_id(
     await voice_id_matcher.finish(f"语音音色已设置为：{_voice_label(voice_id)}。")
 
 
-@voice_model_matcher.handle()
-async def handle_voice_model(
-    bot: Bot,
-    event: MessageEvent,
-    args: Annotated[Message, CommandArg()],
-) -> None:
-    if not isinstance(event, PrivateMessageEvent):
-        await voice_model_matcher.finish("请在私聊中设置语音模型。")
-    if not await SUPERUSER(bot, event):
-        await voice_model_matcher.finish(PERMISSION_DENIED)
-
-    text = args.extract_plain_text().strip().lower()
-    if not text:
-        await voice_model_matcher.finish(
-            f"当前语音模型：{_provider_label(_voice_provider())}"
-        )
-    provider = VOICE_PROVIDER_ALIASES.get(text)
-    if provider is None:
-        await voice_model_matcher.finish(INVALID_VOICE_MODEL)
-    try:
-        await apply_setting("tts_provider", provider)
-    except Exception as exc:
-        logger.error("保存语音模型失败：%s", type(exc).__name__)
-        await voice_model_matcher.finish("配置保存失败，请稍后再试。")
-    await voice_model_matcher.finish(
-        f"语音模型已切换为：{_provider_label(provider)}。"
-    )
-
-
-@qwen_key_matcher.handle()
-async def handle_qwen_key(
-    bot: Bot, event: MessageEvent, args: Annotated[Message, CommandArg()]
-) -> None:
-    await _handle_setting(qwen_key_matcher, bot, event, args, "qwen_api_key")
-
-
-@qwen_workspace_matcher.handle()
-async def handle_qwen_workspace(
-    bot: Bot,
-    event: MessageEvent,
-    args: Annotated[Message, CommandArg()],
-) -> None:
-    if not isinstance(event, PrivateMessageEvent):
-        await qwen_workspace_matcher.finish("请在私聊中设置阿里云空间。")
-    if not await SUPERUSER(bot, event):
-        await qwen_workspace_matcher.finish(PERMISSION_DENIED)
-
-    text = args.extract_plain_text().strip()
-    if not text:
-        await qwen_workspace_matcher.finish(
-            f"当前阿里云空间：{config.group_chat_memory_qwen_workspace_id or '未配置'}"
-        )
-    if not re.fullmatch(r"[A-Za-z0-9_-]+", text):
-        await qwen_workspace_matcher.finish(INVALID_QWEN_WORKSPACE)
-    try:
-        await apply_setting("qwen_workspace_id", text)
-    except Exception as exc:
-        logger.error("保存阿里云空间失败：%s", type(exc).__name__)
-        await qwen_workspace_matcher.finish("配置保存失败，请稍后再试。")
-    await qwen_workspace_matcher.finish("阿里云百炼业务空间已更新。")
-
-
-async def _register_current_reference() -> None:
-    """把当前正在用的参考音频补进预设列表，方便之后切换回来。"""
-    current = config.group_chat_memory_qwen_reference.strip()
-    if not current:
-        return
-    references = await store.list_voice_references()
-    if any(source == current for _, source in references):
-        return
-    default = "馒头" if Path(current).name == MANTOU_VOICE_FILENAME else _reference_name(current)
-    taken = {name for name, _ in references}
-    name, suffix = default, 2
-    while name in taken:
-        name, suffix = f"{default}{suffix}", suffix + 1
-    try:
-        await store.add_voice_reference(name, current)
-    except Exception as exc:
-        logger.warning("登记当前语音参考失败：%s", type(exc).__name__)
-
-
-def _reference_name(source: str) -> str:
-    """给参考来源取默认预设名：链接统一叫“链接”，本地文件用文件名。"""
-    value = source.strip()
-    if value.lower().startswith(("http://", "https://")):
-        return "链接"
-    return Path(value).stem[:QWEN_REFERENCE_NAME_LIMIT] or "语音参考"
-
-
-def _reference_display(source: str) -> str:
-    """列表里的来源展示：本地文件只显示文件名，链接显示域名。"""
-    value = source.strip()
-    if not value:
-        return "未配置"
-    if value.lower().startswith(("http://", "https://")):
-        return urlparse(value).netloc or value
-    return Path(value).name
-
-
-def _reference_hint() -> str:
-    if _voice_provider() == "qwen":
-        return ""
-    return "当前语音模型是 DeepSeek，参考音频只在 Qwen 下生效，需要时用 /设置语音模型 qwen 切换。"
-
-
-def _resolve_reference(value: str) -> str | None:
-    """校验 URL 或服务器本地音频，返回规范化后的值；不合法返回 None。"""
-    text = value.strip()
-    if not text:
-        return None
-    if text.lower().startswith(("http://", "https://")):
-        return text if _valid_http_url(text) else None
-    path = Path(text).expanduser()
-    if (
-        not path.is_file()
-        or path.suffix.lower() not in QWEN_REFERENCE_SUFFIXES
-        or path.stat().st_size > QWEN_REFERENCE_MAX_BYTES
-    ):
-        return None
-    return str(path.resolve())
-
-
-def _find_reference(
-    references: list[tuple[str, str]], target: str
-) -> tuple[str, str] | None:
-    """按序号或名称查找预设。"""
-    value = target.strip()
-    if not value:
-        return None
-    if value.isdigit():
-        index = int(value)
-        return references[index - 1] if 1 <= index <= len(references) else None
-    for name, source in references:
-        if name == value:
-            return name, source
-    return None
-
-
-async def _reference_list_text() -> str:
-    current = config.group_chat_memory_qwen_reference.strip()
-    references = await store.list_voice_references()
-    current_name = next((name for name, source in references if source == current), "")
-    if current and current_name:
-        current_text = f"{current_name}（{_reference_display(current)}）"
-    else:
-        current_text = _reference_display(current)
-    lines = [f"当前语音参考：{current_text}"]
-    if not references:
-        lines.append("还没有保存的语音参考，直接发送 /设置语音参考 <URL或路径> 添加。")
-        return "\n".join(lines)
-    lines.append(f"语音参考列表（{len(references)} 个）：")
-    for index, (name, source) in enumerate(references, start=1):
-        mark = "  ← 当前" if source == current else ""
-        lines.append(f"{index}. {name}（{_reference_display(source)}）{mark}")
-    lines.append("发送 /设置语音参考 切换 <序号或名称> 切换。")
-    return "\n".join(lines)
-
-
-async def _delete_reference(matcher, name: str, source: str) -> None:
-    try:
-        await store.remove_voice_reference(name)
-    except Exception as exc:
-        logger.error("删除语音参考失败：%s", type(exc).__name__)
-        await matcher.finish("删除失败，请稍后再试。")
-    if source != config.group_chat_memory_qwen_reference.strip():
-        await matcher.finish(f"已删除语音参考：{name}。")
-    try:
-        await apply_setting("qwen_reference", "")
-    except Exception as exc:
-        logger.error("清空语音参考失败：%s", type(exc).__name__)
-        await matcher.finish(f"已删除语音参考：{name}，但清空当前参考失败，请稍后重试。")
-    await matcher.finish(f"已删除语音参考：{name}，它正在使用，当前参考已清空。")
-
-
-async def _apply_reference(matcher, name: str, source: str) -> None:
-    try:
-        await apply_setting("qwen_reference", source)
-    except Exception as exc:
-        logger.error("保存语音参考失败：%s", type(exc).__name__)
-        await matcher.finish("配置保存失败，请稍后再试。")
-    hint = _reference_hint()
-    suffix = f" {hint}" if hint else ""
-    await matcher.finish(
-        f"语音参考已切换为：{name}（{_reference_display(source)}）。{suffix}"
-    )
-
-
-@qwen_reference_matcher.handle()
-async def handle_qwen_reference(
-    bot: Bot,
-    event: MessageEvent,
-    args: Annotated[Message, CommandArg()],
-) -> None:
-    if not isinstance(event, PrivateMessageEvent):
-        await qwen_reference_matcher.finish("请在私聊中设置语音参考。")
-    if not await SUPERUSER(bot, event):
-        await qwen_reference_matcher.finish(PERMISSION_DENIED)
-
-    text = args.extract_plain_text().strip()
-    if not text:
-        await qwen_reference_matcher.finish(await _reference_list_text())
-    if text.lower() in {"清除", "清空", "none", "off", "reset"}:
-        try:
-            await apply_setting("qwen_reference", "")
-        except Exception as exc:
-            logger.error("清空语音参考失败：%s", type(exc).__name__)
-            await qwen_reference_matcher.finish("配置保存失败，请稍后再试。")
-        await qwen_reference_matcher.finish("语音参考已清除。")
-
-    action, _, rest = text.partition(" ")
-    rest = rest.strip()
-    if action in {"添加", "切换", "删除"}:
-        references = await store.list_voice_references()
-        if action == "切换":
-            entry = _find_reference(references, rest)
-            if entry is None:
-                await qwen_reference_matcher.finish(QWEN_REFERENCE_NOT_FOUND)
-            await _apply_reference(qwen_reference_matcher, *entry)
-        if action == "删除":
-            entry = _find_reference(references, rest)
-            if entry is None:
-                await qwen_reference_matcher.finish(QWEN_REFERENCE_NOT_FOUND)
-            await _delete_reference(qwen_reference_matcher, *entry)
-
-        name, _, source_text = rest.partition(" ")
-        name, source_text = name.strip(), source_text.strip()
-        if not name or not source_text:
-            await qwen_reference_matcher.finish(QWEN_REFERENCE_USAGE)
-        if len(name) > QWEN_REFERENCE_NAME_LIMIT:
-            await qwen_reference_matcher.finish(
-                f"语音参考名称最多 {QWEN_REFERENCE_NAME_LIMIT} 个字符。"
-            )
-        source = _resolve_reference(source_text)
-        if source is None:
-            await qwen_reference_matcher.finish(INVALID_QWEN_REFERENCE)
-        try:
-            await store.add_voice_reference(name, source)
-        except Exception as exc:
-            logger.error("保存语音参考失败：%s", type(exc).__name__)
-            await qwen_reference_matcher.finish("配置保存失败，请稍后再试。")
-        await _apply_reference(qwen_reference_matcher, name, source)
-
-    source = _resolve_reference(text)
-    if source is None:
-        await qwen_reference_matcher.finish(INVALID_QWEN_REFERENCE)
-    references = await store.list_voice_references()
-    name = next((name for name, value in references if value == source), "")
-    if not name:
-        name = _reference_name(source)
-        try:
-            await store.add_voice_reference(name, source)
-        except Exception as exc:
-            logger.error("保存语音参考失败：%s", type(exc).__name__)
-            await qwen_reference_matcher.finish("配置保存失败，请稍后再试。")
-    await _apply_reference(qwen_reference_matcher, name, source)
-
-
-@mantou_voice_matcher.handle()
-async def handle_mantou_voice(bot: Bot, event: MessageEvent) -> None:
-    if not isinstance(event, PrivateMessageEvent):
-        await mantou_voice_matcher.finish("请在私聊中生成馒头音色。")
-    if not await SUPERUSER(bot, event):
-        await mantou_voice_matcher.finish(PERMISSION_DENIED)
-    if not config.group_chat_memory_qwen_api_key.get_secret_value().strip():
-        await mantou_voice_matcher.finish(VOICE_SAMPLE_NOT_CONFIGURED)
-
-    try:
-        audio = await qwen_tts_client.generate_sample(
-            MANTOU_VOICE_SAMPLE, description=MANTOU_VOICE_DESCRIPTION
-        )
-    except Exception as exc:
-        logger.warning("生成馒头音色失败：%s", type(exc).__name__)
-        await mantou_voice_matcher.finish(VOICE_SAMPLE_FAILED)
-
-    if len(audio) > QWEN_REFERENCE_MAX_BYTES:
-        await mantou_voice_matcher.finish("生成的馒头音色文件过大，请重试。")
-
-    path = config.database_path.parent / MANTOU_VOICE_FILENAME
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(audio)
-        await apply_setting("qwen_reference", str(path))
-        await apply_setting("tts_provider", "qwen")
-        await store.add_voice_reference("馒头", str(path))
-    except Exception as exc:
-        logger.error("保存馒头音色失败：%s", type(exc).__name__)
-        await mantou_voice_matcher.finish("馒头音色保存失败，请稍后再试。")
-
-    await mantou_voice_matcher.finish(
-        "馒头固定音色已生成并保存，已切换为 Qwen 语音。"
-        "之后 /语音 和自动语音都会使用这个元气小女孩音色。"
-    )
-
-
-@export_mantou_voice_matcher.handle()
-async def handle_export_mantou_voice(bot: Bot, event: MessageEvent) -> None:
-    if not isinstance(event, PrivateMessageEvent):
-        await export_mantou_voice_matcher.finish("请在私聊中导出馒头音色。")
-    if not await SUPERUSER(bot, event):
-        await export_mantou_voice_matcher.finish(PERMISSION_DENIED)
-
-    path = config.database_path.parent / MANTOU_VOICE_FILENAME
-    if not path.is_file():
-        await export_mantou_voice_matcher.finish(VOICE_EXPORT_MISSING)
-
-    audio = path.read_bytes()
-    encoded = base64.b64encode(audio).decode()
-    try:
-        await bot.call_api(
-            "upload_private_file",
-            user_id=event.user_id,
-            file=f"base64://{encoded}",
-            name=MANTOU_VOICE_FILENAME,
-        )
-    except Exception as exc:
-        logger.warning("导出馒头音色文件失败：%s", type(exc).__name__)
-        try:
-            await bot.send_private_msg(
-                user_id=event.user_id,
-                message=MessageSegment.record(f"base64://{encoded}"),
-            )
-        except Exception as voice_exc:
-            logger.warning("导出馒头音色语音失败：%s", type(voice_exc).__name__)
-            await export_mantou_voice_matcher.finish("馒头音色导出失败，请稍后再试。")
-    await export_mantou_voice_matcher.finish(
-        f"馒头音色已导出：{MANTOU_VOICE_FILENAME}（{len(audio)} 字节）"
-    )
-
-
 @meme_id_matcher.handle()
 async def handle_meme_id(
     bot: Bot, event: MessageEvent, args: Annotated[Message, CommandArg()]
@@ -975,13 +541,8 @@ async def handle_model_config(bot: Bot, event: MessageEvent) -> None:
         f"聊天密钥：{status(config.group_chat_memory_chat_api_key.get_secret_value())}\n"
         "Embedding 密钥："
         f"{status(config.group_chat_memory_embedding_api_key.get_secret_value())}\n"
-        f"语音模型：{_provider_label(_voice_provider())}\n"
         f"语音密钥：{status(config.group_chat_memory_tts_api_key.get_secret_value())}\n"
         f"语音音色：{_voice_label(config.group_chat_memory_tts_voice_id)}\n"
-        "阿里云密钥："
-        f"{status(config.group_chat_memory_qwen_api_key.get_secret_value())}\n"
-        f"阿里云空间：{config.group_chat_memory_qwen_workspace_id or '未配置（走千问AI平台）'}\n"
-        f"语音参考：{_reference_label(config.group_chat_memory_qwen_reference)}\n"
         f"接口 ID：{config.group_chat_memory_apihz_id or '未配置'}\n"
         f"接口密钥：{status(config.group_chat_memory_apihz_key.get_secret_value())}"
     )
@@ -995,12 +556,6 @@ clear_matcher = on_command(
 )
 hourly_limit_matcher = on_command(
     "每小时次数", rule=_eligible_group_message, priority=-1001, block=True
-)
-affection_probability_matcher = on_command(
-    "好感概率", rule=_eligible_group_message, priority=-1001, block=True
-)
-affection_switch_matcher = on_command(
-    "好感开关", rule=_eligible_group_message, priority=-1001, block=True
 )
 meme_switch_matcher = on_command(
     "表情包开关", rule=_eligible_group_message, priority=-1001, block=True
@@ -1086,55 +641,6 @@ async def handle_hourly_limit(
     await hourly_limit_matcher.finish(f"已设置当前群每小时请求上限：{limit} 次")
 
 
-@affection_probability_matcher.handle()
-async def handle_affection_probability(
-    bot: Bot,
-    event: GroupMessageEvent,
-    args: Annotated[Message, CommandArg()],
-) -> None:
-    if not await SUPERUSER(bot, event):
-        await affection_probability_matcher.finish(PERMISSION_DENIED)
-
-    text = args.extract_plain_text().strip()
-    if not text:
-        probability = await store.get_affection_probability(event.group_id)
-        await affection_probability_matcher.finish(
-            f"当前群好感榜触发概率：{probability:.1f}%"
-        )
-    if PROBABILITY_PATTERN.fullmatch(text) is None:
-        await affection_probability_matcher.finish(INVALID_AFFECTION_PROBABILITY)
-
-    probability = float(text)
-    await store.set_affection_probability(event.group_id, probability)
-    await affection_probability_matcher.finish(
-        f"已设置当前群好感榜触发概率：{probability:.1f}%"
-    )
-
-
-@affection_switch_matcher.handle()
-async def handle_affection_switch(
-    bot: Bot,
-    event: GroupMessageEvent,
-    args: Annotated[Message, CommandArg()],
-) -> None:
-    if not await SUPERUSER(bot, event):
-        await affection_switch_matcher.finish(PERMISSION_DENIED)
-
-    text = args.extract_plain_text().strip().lower()
-    if not text:
-        enabled = await store.get_affection_enabled(event.group_id)
-        await affection_switch_matcher.finish(
-            f"当前群好感榜触发：{'已开启' if enabled else '已关闭'}"
-        )
-    if text in AFFECTION_SWITCH_ON:
-        await store.set_affection_enabled(event.group_id, True)
-        await affection_switch_matcher.finish("已开启当前群好感榜触发。")
-    if text in AFFECTION_SWITCH_OFF:
-        await store.set_affection_enabled(event.group_id, False)
-        await affection_switch_matcher.finish("已关闭当前群好感榜触发。")
-    await affection_switch_matcher.finish(INVALID_AFFECTION_SWITCH)
-
-
 @superuser_reply_matcher.handle()
 async def handle_superuser_reply_switch(
     bot: Bot,
@@ -1150,10 +656,10 @@ async def handle_superuser_reply_switch(
         await superuser_reply_matcher.finish(
             f"当前群 SUPERUSER 必定触发：{'已开启' if enabled else '已关闭'}"
         )
-    if text in AFFECTION_SWITCH_ON:
+    if text in SWITCH_ON:
         await store.set_superuser_always_reply(event.group_id, True)
         await superuser_reply_matcher.finish("已开启当前群 SUPERUSER 必定触发。")
-    if text in AFFECTION_SWITCH_OFF:
+    if text in SWITCH_OFF:
         await store.set_superuser_always_reply(event.group_id, False)
         await superuser_reply_matcher.finish("已关闭当前群 SUPERUSER 必定触发。")
     await superuser_reply_matcher.finish(INVALID_SUPERUSER_REPLY_SWITCH)
@@ -1174,12 +680,12 @@ async def handle_meme_switch(
         await meme_switch_matcher.finish(
             f"当前群表情包：{'已开启' if enabled else '已关闭'}"
         )
-    if text in AFFECTION_SWITCH_ON:
+    if text in SWITCH_ON:
         if not config.group_chat_memory_meme_enabled:
             await meme_switch_matcher.finish(MEME_GLOBALLY_DISABLED)
         await store.set_meme_enabled(event.group_id, True)
         await meme_switch_matcher.finish("已开启当前群表情包。")
-    if text in AFFECTION_SWITCH_OFF:
+    if text in SWITCH_OFF:
         await store.set_meme_enabled(event.group_id, False)
         await meme_switch_matcher.finish("已关闭当前群表情包。")
     await meme_switch_matcher.finish(INVALID_MEME_SWITCH)
@@ -1200,10 +706,10 @@ async def handle_group_switch(
         await group_switch_matcher.finish(
             f"当前群群聊功能：{'已开启' if enabled else '已关闭'}"
         )
-    if text in AFFECTION_SWITCH_ON:
+    if text in SWITCH_ON:
         await store.set_group_enabled(event.group_id, True)
         await group_switch_matcher.finish("已开启当前群群聊功能。")
-    if text in AFFECTION_SWITCH_OFF:
+    if text in SWITCH_OFF:
         await store.set_group_enabled(event.group_id, False)
         await group_switch_matcher.finish(
             "已关闭当前群群聊功能，本群不再记录消息，也不再回复。"
@@ -1321,7 +827,7 @@ async def handle_voice(bot: Bot, event: GroupMessageEvent) -> None:
     if not await store.get_group_enabled(event.group_id):
         await voice_matcher.finish(GROUP_DISABLED_NOTICE)
     if not _voice_configured():
-        await voice_matcher.finish(_voice_not_configured_notice())
+        await voice_matcher.finish(VOICE_NOT_CONFIGURED)
     if event.reply is None:
         await voice_matcher.finish(VOICE_USAGE)
 
@@ -1475,18 +981,6 @@ async def handle_private_draft(bot: Bot, event: PrivateMessageEvent) -> None:
     )
 
 
-async def _affection_probability(event: GroupMessageEvent) -> float:
-    """好感榜成员的最低触发概率；不适用时返回 0。"""
-    if not await store.get_affection_enabled(event.group_id):
-        return 0.0
-    probability = await store.get_affection_probability(event.group_id)
-    if probability <= 0:
-        return 0.0
-    if not await affection_leaderboard.is_member(event.group_id, event.user_id):
-        return 0.0
-    return probability
-
-
 @group_message_matcher.handle()
 async def handle_group_message(bot: Bot, event: GroupMessageEvent) -> None:
     if not await store.get_group_enabled(event.group_id):
@@ -1514,8 +1008,16 @@ async def handle_group_message(bot: Bot, event: GroupMessageEvent) -> None:
         created_at=datetime.fromtimestamp(event.time, timezone.utc),
         message_id=event.message_id,
     )
-    _bots[event.group_id] = bot
     await writer.record(memory_message)
+
+    # 只有 /必回名单 中的成员和 SUPERUSER 会触发回复; 其他人只写记忆。
+    superuser = await SUPERUSER(bot, event)
+    if not superuser and not await store.is_always_reply(
+        event.group_id, event.user_id
+    ):
+        return
+
+    _bots[event.group_id] = bot
     if directed:
         if await store.consume_request_slot(event.group_id):
             coordinator.submit(event.group_id, memory_message, explicit=True)
@@ -1529,30 +1031,16 @@ async def handle_group_message(bot: Bot, event: GroupMessageEvent) -> None:
     if any(segment.type != "text" for segment in event.message):
         return
 
-    if await store.is_always_reply(event.group_id, event.user_id):
-        coordinator.submit(event.group_id, memory_message, explicit=False)
-        return
-
-    if await SUPERUSER(bot, event) and await store.get_superuser_always_reply(
-        event.group_id
-    ):
+    if superuser and await store.get_superuser_always_reply(event.group_id):
         memory_message.attach_meme = True
         coordinator.submit(event.group_id, memory_message, explicit=False)
         return
 
-    affection_probability = await _affection_probability(event)
-    if not await coordinator.should_random_reply(
-        event.group_id, minimum_probability=affection_probability
-    ):
+    if not await coordinator.should_random_reply(event.group_id):
         return
-    if affection_probability <= 0 and not await store.consume_request_slot(
-        event.group_id
-    ):
+    if not await store.consume_request_slot(event.group_id):
         return
-    if affection_probability > 0 and await affection_leaderboard.is_top_member(
-        event.group_id, event.user_id
-    ):
-        memory_message.attach_meme = True
+    memory_message.attach_meme = True
     coordinator.submit(event.group_id, memory_message, explicit=False)
 
 

@@ -132,17 +132,13 @@ async def runtime(monkeypatch):
     clear_group = AsyncMock()
     get_hourly_limit = AsyncMock(return_value=10)
     set_hourly_limit = AsyncMock()
-    get_affection_enabled = AsyncMock(return_value=True)
-    set_affection_enabled = AsyncMock()
-    get_affection_probability = AsyncMock(return_value=30.0)
-    set_affection_probability = AsyncMock()
     get_superuser_always_reply = AsyncMock(return_value=True)
     set_superuser_always_reply = AsyncMock()
     get_meme_enabled = AsyncMock(return_value=True)
     set_meme_enabled = AsyncMock()
     get_group_enabled = AsyncMock(return_value=True)
     set_group_enabled = AsyncMock()
-    is_always_reply = AsyncMock(return_value=False)
+    is_always_reply = AsyncMock(return_value=True)
     add_always_reply = AsyncMock(return_value=True)
     remove_always_reply = AsyncMock(return_value=True)
     clear_always_reply = AsyncMock(return_value=1)
@@ -154,11 +150,6 @@ async def runtime(monkeypatch):
     list_voice_member = AsyncMock(return_value=[])
     list_groups = AsyncMock(return_value=[])
     synthesize = AsyncMock(return_value=b"audio-bytes")
-    list_voice_references = AsyncMock(return_value=[])
-    add_voice_reference = AsyncMock(return_value=True)
-    remove_voice_reference = AsyncMock(return_value=True)
-    qwen_synthesize = AsyncMock(return_value=b"qwen-audio")
-    qwen_sample = AsyncMock(return_value=b"mantou-audio")
     consume_request_slot = AsyncMock(return_value=True)
     meme = AsyncMock()
     meme.fetch.return_value = "https://img/reply.png"
@@ -172,14 +163,6 @@ async def runtime(monkeypatch):
     monkeypatch.setattr(handlers.store, "clear_group", clear_group)
     monkeypatch.setattr(handlers.store, "get_hourly_limit", get_hourly_limit)
     monkeypatch.setattr(handlers.store, "set_hourly_limit", set_hourly_limit)
-    monkeypatch.setattr(handlers.store, "get_affection_enabled", get_affection_enabled)
-    monkeypatch.setattr(handlers.store, "set_affection_enabled", set_affection_enabled)
-    monkeypatch.setattr(
-        handlers.store, "get_affection_probability", get_affection_probability
-    )
-    monkeypatch.setattr(
-        handlers.store, "set_affection_probability", set_affection_probability
-    )
     monkeypatch.setattr(
         handlers.store, "get_superuser_always_reply", get_superuser_always_reply
     )
@@ -201,17 +184,8 @@ async def runtime(monkeypatch):
     monkeypatch.setattr(handlers.store, "remove_voice_member", remove_voice_member)
     monkeypatch.setattr(handlers.store, "clear_voice_member", clear_voice_member)
     monkeypatch.setattr(handlers.store, "list_voice_member", list_voice_member)
-    monkeypatch.setattr(
-        handlers.store, "list_voice_references", list_voice_references
-    )
-    monkeypatch.setattr(handlers.store, "add_voice_reference", add_voice_reference)
-    monkeypatch.setattr(
-        handlers.store, "remove_voice_reference", remove_voice_reference
-    )
     monkeypatch.setattr(handlers.store, "list_groups", list_groups)
     monkeypatch.setattr(handlers.tts_client, "synthesize", synthesize)
-    monkeypatch.setattr(handlers.qwen_tts_client, "synthesize", qwen_synthesize)
-    monkeypatch.setattr(handlers.qwen_tts_client, "generate_sample", qwen_sample)
     coordinator = ReplyCoordinator(
         handlers.store, handlers.reply, random_value=lambda: 0.0
     )
@@ -223,25 +197,15 @@ async def runtime(monkeypatch):
             "group_chat_memory_chat_api_key",
             "group_chat_memory_chat_model",
             "group_chat_memory_embedding_api_key",
-            "group_chat_memory_tts_provider",
             "group_chat_memory_tts_api_key",
             "group_chat_memory_tts_voice_id",
-            "group_chat_memory_qwen_api_key",
-            "group_chat_memory_qwen_workspace_id",
-            "group_chat_memory_qwen_reference",
-            "group_chat_memory_qwen_region",
-            "group_chat_memory_qwen_model",
             "group_chat_memory_apihz_id",
             "group_chat_memory_apihz_key",
             "group_chat_memory_video_enabled",
         )
     }
-    handlers.config.group_chat_memory_tts_provider = "deepseek"
     handlers.config.group_chat_memory_tts_api_key = SecretStr("sk-tts")
     handlers.config.group_chat_memory_tts_voice_id = "stella"
-    handlers.config.group_chat_memory_qwen_api_key = SecretStr("")
-    handlers.config.group_chat_memory_qwen_workspace_id = ""
-    handlers.config.group_chat_memory_qwen_reference = ""
     # B站视频回复只在专门的用例里打开 其余用例保持文字/引用/语音三种形式
     handlers.config.group_chat_memory_video_enabled = False
     handlers._bots.clear()
@@ -257,10 +221,6 @@ async def runtime(monkeypatch):
             clear_group=clear_group,
             get_hourly_limit=get_hourly_limit,
             set_hourly_limit=set_hourly_limit,
-            get_affection_enabled=get_affection_enabled,
-            set_affection_enabled=set_affection_enabled,
-            get_affection_probability=get_affection_probability,
-            set_affection_probability=set_affection_probability,
             get_superuser_always_reply=get_superuser_always_reply,
             set_superuser_always_reply=set_superuser_always_reply,
             get_meme_enabled=get_meme_enabled,
@@ -278,13 +238,8 @@ async def runtime(monkeypatch):
             remove_voice_member=remove_voice_member,
             clear_voice_member=clear_voice_member,
             list_voice_member=list_voice_member,
-            list_voice_references=list_voice_references,
-            add_voice_reference=add_voice_reference,
-            remove_voice_reference=remove_voice_reference,
             list_groups=list_groups,
             synthesize=synthesize,
-            qwen_synthesize=qwen_synthesize,
-            qwen_sample=qwen_sample,
             coordinator=coordinator,
             meme=meme,
         )
@@ -382,6 +337,7 @@ async def test_nickname_only_to_me_does_not_force_reply(app: App, runtime):
 
 async def test_plain_message_replies_at_100_percent(app: App, runtime):
     runtime.get_probability.return_value = 100.0
+    runtime.get_meme_enabled.return_value = False
     event = make_group_event("必中随机回复")
 
     async with app.test_matcher() as ctx:
@@ -701,8 +657,6 @@ async def test_ineligible_member_never_gets_voice_or_video(
         "/回复概率 50",
         "/清空群记忆",
         "/每小时次数 20",
-        "/好感概率 30",
-        "/好感开关 关",
         "/表情包开关 关",
     ],
 )
@@ -897,12 +851,6 @@ async def test_shutdown_continues_cleanup_after_close_failure(runtime, monkeypat
             "tts-secret",
             "group_chat_memory_tts_api_key",
         ),
-        (
-            "/设置阿里云密钥 qwen-secret",
-            "qwen_api_key",
-            "qwen-secret",
-            "group_chat_memory_qwen_api_key",
-        ),
     ],
 )
 async def test_private_superuser_updates_runtime_config_immediately(
@@ -965,7 +913,6 @@ async def test_private_non_superuser_cannot_update_config(app: App, runtime, mon
         "/设置聊天模型",
         "/设置向量密钥",
         "/设置语音密钥",
-        "/设置阿里云密钥",
     ],
 )
 async def test_setting_command_rejects_empty_argument(app: App, runtime, monkeypatch, command):
@@ -1024,12 +971,8 @@ async def test_model_config_query_masks_both_secrets(app: App, runtime):
         "聊天模型：deepseek-v4.1-flash\n"
         "聊天密钥：已配置（****）\n"
         "Embedding 密钥：已配置（****）\n"
-        "语音模型：DeepSeek TTS\n"
         "语音密钥：未配置\n"
         "语音音色：女声（stella）\n"
-        "阿里云密钥：未配置\n"
-        "阿里云空间：未配置（走千问AI平台）\n"
-        "语音参考：未配置\n"
         "接口 ID：10023437\n"
         "接口密钥：已配置（****）"
     )
@@ -1065,7 +1008,6 @@ async def test_failed_setting_write_preserves_running_config(runtime, monkeypatc
         ("/设置聊天密钥 chat-log-secret", "chat-log-secret"),
         ("/设置向量密钥 embedding-log-secret", "embedding-log-secret"),
         ("/设置语音密钥 tts-log-secret", "tts-log-secret"),
-        ("/设置阿里云密钥 qwen-log-secret", "qwen-log-secret"),
     ],
 )
 async def test_secret_commands_are_redacted_from_event_logs(
@@ -1145,12 +1087,6 @@ def test_group_commands_and_chat_have_highest_priority():
     assert handlers.embedding_key_matcher.priority == -1001
     assert handlers.voice_key_matcher.priority == -1001
     assert handlers.voice_id_matcher.priority == -1001
-    assert handlers.voice_model_matcher.priority == -1001
-    assert handlers.qwen_key_matcher.priority == -1001
-    assert handlers.qwen_workspace_matcher.priority == -1001
-    assert handlers.qwen_reference_matcher.priority == -1001
-    assert handlers.mantou_voice_matcher.priority == -1001
-    assert handlers.export_mantou_voice_matcher.priority == -1001
     assert handlers.voice_list_matcher.priority == -1001
     assert handlers.voice_matcher.priority == -1001
     assert handlers.model_config_matcher.priority == -1001
@@ -1255,267 +1191,12 @@ async def test_random_rate_limit_is_silent_without_model(app: App, runtime):
     runtime.consume_request_slot.assert_awaited_once_with(GROUP_ID)
 
 
-class FakeLeaderboard:
-    def __init__(
-        self,
-        members: set[int] | None = None,
-        top: set[int] | None = None,
-        ranking: list[int] | None = None,
-    ) -> None:
-        self.members = members or set()
-        self.top = top or set()
-        self.ranking = ranking or []
-        self.calls: list[tuple[int, int]] = []
-
-    async def is_member(self, group_id: int, user_id: int) -> bool:
-        self.calls.append((group_id, user_id))
-        return user_id in self.members
-
-    async def is_top_member(self, group_id: int, user_id: int, limit: int = 3) -> bool:
-        self.calls.append((group_id, user_id))
-        if self.ranking:
-            return user_id in self.ranking[:limit]
-        return user_id in self.top
-
-
 def use_random(monkeypatch, value: float) -> ReplyCoordinator:
     coordinator = ReplyCoordinator(
         handlers.store, handlers.reply, random_value=lambda: value
     )
     monkeypatch.setattr(handlers, "coordinator", coordinator)
     return coordinator
-
-
-async def test_leaderboard_member_replies_at_thirty_percent(app: App, runtime, monkeypatch):
-    runtime.get_probability.return_value = 0.0
-    leaderboard = FakeLeaderboard({USER_ID})
-    monkeypatch.setattr(handlers, "affection_leaderboard", leaderboard)
-    coordinator = use_random(monkeypatch, 0.29)
-    event = make_group_event("好感榜成员说话")
-
-    try:
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            ctx.should_call_api(
-                "send_group_msg",
-                {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
-                {"message_id": 123},
-            )
-            ctx.receive_event(bot, event)
-            await ctx.run()
-            await wait_until(lambda: runtime.record.await_count == 2)
-    finally:
-        await coordinator.close()
-
-    assert {call for call in leaderboard.calls} == {(GROUP_ID, USER_ID)}
-    runtime.complete.assert_awaited_once()
-
-
-async def test_leaderboard_member_below_threshold_stays_silent(app: App, runtime, monkeypatch):
-    runtime.get_probability.return_value = 0.0
-    leaderboard = FakeLeaderboard({USER_ID})
-    monkeypatch.setattr(handlers, "affection_leaderboard", leaderboard)
-    coordinator = use_random(monkeypatch, 0.30)
-    event = make_group_event("好感榜成员说话")
-
-    try:
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            ctx.receive_event(bot, event)
-            await ctx.run()
-    finally:
-        await coordinator.close()
-
-    assert leaderboard.calls == [(GROUP_ID, USER_ID)]
-    runtime.consume_request_slot.assert_not_awaited()
-    runtime.complete.assert_not_awaited()
-
-
-async def test_non_leaderboard_member_keeps_group_probability(app: App, runtime, monkeypatch):
-    runtime.get_probability.return_value = 0.0
-    leaderboard = FakeLeaderboard({9999})
-    monkeypatch.setattr(handlers, "affection_leaderboard", leaderboard)
-    coordinator = use_random(monkeypatch, 0.0)
-    event = make_group_event("普通群友说话")
-
-    try:
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            ctx.receive_event(bot, event)
-            await ctx.run()
-    finally:
-        await coordinator.close()
-
-    assert leaderboard.calls == [(GROUP_ID, USER_ID)]
-    runtime.consume_request_slot.assert_not_awaited()
-
-
-async def test_group_probability_above_affection_boost_is_kept(app: App, runtime, monkeypatch):
-    runtime.get_probability.return_value = 100.0
-    leaderboard = FakeLeaderboard(set())
-    monkeypatch.setattr(handlers, "affection_leaderboard", leaderboard)
-    coordinator = use_random(monkeypatch, 0.1)
-    event = make_group_event("普通群友说话")
-
-    try:
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            ctx.should_call_api(
-                "send_group_msg",
-                {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
-                {"message_id": 123},
-            )
-            ctx.receive_event(bot, event)
-            await ctx.run()
-            await wait_until(lambda: runtime.record.await_count == 2)
-    finally:
-        await coordinator.close()
-
-    runtime.complete.assert_awaited_once()
-
-
-async def test_affection_boost_can_be_disabled(app: App, runtime, monkeypatch):
-    runtime.get_probability.return_value = 0.0
-    runtime.get_affection_enabled.return_value = False
-    leaderboard = FakeLeaderboard({USER_ID})
-    monkeypatch.setattr(handlers, "affection_leaderboard", leaderboard)
-    coordinator = use_random(monkeypatch, 0.0)
-    event = make_group_event("好感榜成员说话")
-
-    try:
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            ctx.receive_event(bot, event)
-            await ctx.run()
-    finally:
-        await coordinator.close()
-
-    assert leaderboard.calls == []
-    runtime.consume_request_slot.assert_not_awaited()
-
-
-async def test_directed_message_skips_reply_probability_leaderboard_lookup(
-    app: App, runtime, monkeypatch
-):
-    runtime.get_probability.return_value = 100.0
-    leaderboard = FakeLeaderboard({USER_ID}, {USER_ID})
-    monkeypatch.setattr(handlers, "affection_leaderboard", leaderboard)
-    event = make_group_event(
-        Message([MessageSegment.at(BOT_ID), MessageSegment.text("你好")])
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_api(
-            "send_group_msg",
-            {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
-            {"message_id": 123},
-        )
-        ctx.receive_event(bot, event)
-        await ctx.run()
-        await wait_until(lambda: runtime.record.await_count == 2)
-
-    assert leaderboard.calls == [(GROUP_ID, USER_ID)]
-    runtime.get_probability.assert_not_awaited()
-
-
-async def test_affection_probability_query_reports_current_value(app: App, runtime):
-    runtime.get_affection_probability.return_value = 30.0
-    event = make_group_event("/好感概率", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, "当前群好感榜触发概率：30.0%", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.affection_probability_matcher)
-
-    runtime.get_affection_probability.assert_awaited_once_with(GROUP_ID)
-    runtime.set_affection_probability.assert_not_awaited()
-    runtime.record.assert_not_awaited()
-
-
-async def test_affection_probability_setting_is_persisted(app: App, runtime):
-    event = make_group_event("/好感概率 45.5", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, "已设置当前群好感榜触发概率：45.5%", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.affection_probability_matcher)
-
-    runtime.set_affection_probability.assert_awaited_once_with(GROUP_ID, 45.5)
-    runtime.record.assert_not_awaited()
-    runtime.complete.assert_not_awaited()
-
-
-@pytest.mark.parametrize("value", ["-1", "100.1", "abc", "30.55"])
-async def test_affection_probability_rejects_invalid_values(app: App, runtime, value):
-    event = make_group_event(f"/好感概率 {value}", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, "好感榜触发概率需为 0～100 的数字，最多一位小数。", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.affection_probability_matcher)
-
-    runtime.set_affection_probability.assert_not_awaited()
-
-
-async def test_affection_switch_query_reports_disabled_state(app: App, runtime):
-    runtime.get_affection_enabled.return_value = False
-    event = make_group_event("/好感开关", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, "当前群好感榜触发：已关闭", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.affection_switch_matcher)
-
-    runtime.get_affection_enabled.assert_awaited_once_with(GROUP_ID)
-    runtime.set_affection_enabled.assert_not_awaited()
-
-
-@pytest.mark.parametrize(
-    ("value", "enabled", "reply"),
-    [
-        ("开", True, "已开启当前群好感榜触发。"),
-        ("ON", True, "已开启当前群好感榜触发。"),
-        ("关", False, "已关闭当前群好感榜触发。"),
-        ("off", False, "已关闭当前群好感榜触发。"),
-    ],
-)
-async def test_affection_switch_setting(app: App, runtime, value, enabled, reply):
-    event = make_group_event(f"/好感开关 {value}", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(event, reply, result=None, bot=bot)
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.affection_switch_matcher)
-
-    runtime.set_affection_enabled.assert_awaited_once_with(GROUP_ID, enabled)
-
-
-async def test_affection_switch_rejects_unknown_value(app: App, runtime):
-    event = make_group_event("/好感开关 可能吧", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, "开关参数只能是“开”或“关”。", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.affection_switch_matcher)
-
-    runtime.set_affection_enabled.assert_not_awaited()
 
 
 async def test_superuser_reply_switch_query_reports_disabled_state(app: App, runtime):
@@ -1760,86 +1441,9 @@ async def test_superuser_switch_off_falls_back_to_group_probability(
     runtime.meme.fetch.assert_not_awaited()
 
 
-async def test_affection_command_changes_real_store_and_reply(app: App, monkeypatch, tmp_path):
-    store = MemoryStore(
-        Config(
-            group_chat_memory_db_path_override=str(tmp_path / "handlers.db"),
-            group_chat_memory_embedding_dimensions=4,
-        )
-    )
-    await store.open()
-    monkeypatch.setattr(handlers, "store", store)
-    monkeypatch.setattr(handlers.writer, "record", AsyncMock())
-    monkeypatch.setattr(handlers.context_builder, "build", AsyncMock(return_value=ChatContext()))
-    monkeypatch.setattr(handlers.chat_client, "complete", AsyncMock(return_value="模型回复"))
-    monkeypatch.setattr(handlers, "affection_leaderboard", FakeLeaderboard({USER_ID}))
-    coordinator = ReplyCoordinator(store, handlers.reply, random_value=lambda: 0.0)
-    monkeypatch.setattr(handlers, "coordinator", coordinator)
-    handlers._bots.clear()
-
-    try:
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            command = make_group_event("/好感概率 100", user_id=SUPERUSER_ID)
-            ctx.should_call_send(
-                command, "已设置当前群好感榜触发概率：100.0%", result=None, bot=bot
-            )
-            ctx.receive_event(bot, command)
-            await ctx.run()
-
-        assert await store.get_affection_probability(GROUP_ID) == 100.0
-        assert await store.get_probability(GROUP_ID) == 0.0
-
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            send_group_msg = AsyncMock(return_value={"message_id": 123})
-            bot.send_group_msg = send_group_msg
-            ctx.receive_event(bot, make_group_event("好感榜成员说话"))
-            await ctx.run()
-            await wait_until(lambda: handlers.writer.record.await_count == 2)
-
-        send_group_msg.assert_awaited_once_with(
-            group_id=GROUP_ID, message=MessageSegment.text("模型回复")
-        )
-        assert await store.get_affection_enabled(GROUP_ID) is True
-        handlers.chat_client.complete.assert_awaited_once()
-    finally:
-        await coordinator.close()
-        await store.close()
-        handlers._bots.clear()
-
-
-async def test_affection_trigger_bypasses_hourly_limit(app: App, runtime, monkeypatch):
-    runtime.get_probability.return_value = 0.0
-    runtime.consume_request_slot.return_value = False
-    leaderboard = FakeLeaderboard({USER_ID})
-    monkeypatch.setattr(handlers, "affection_leaderboard", leaderboard)
-    coordinator = use_random(monkeypatch, 0.29)
-    event = make_group_event("好感榜成员说话")
-
-    try:
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            ctx.should_call_api(
-                "send_group_msg",
-                {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
-                {"message_id": 123},
-            )
-            ctx.receive_event(bot, event)
-            await ctx.run()
-            await wait_until(lambda: runtime.record.await_count == 2)
-    finally:
-        await coordinator.close()
-
-    runtime.consume_request_slot.assert_not_awaited()
-    runtime.complete.assert_awaited_once()
-
-
 async def test_non_member_still_subject_to_hourly_limit(app: App, runtime, monkeypatch):
     runtime.get_probability.return_value = 100.0
     runtime.consume_request_slot.return_value = False
-    leaderboard = FakeLeaderboard({9999})
-    monkeypatch.setattr(handlers, "affection_leaderboard", leaderboard)
     event = make_group_event("普通群友说话")
 
     async with app.test_matcher() as ctx:
@@ -1853,8 +1457,6 @@ async def test_non_member_still_subject_to_hourly_limit(app: App, runtime, monke
 
 async def test_directed_message_still_subject_to_hourly_limit(app: App, runtime, monkeypatch):
     runtime.consume_request_slot.return_value = False
-    leaderboard = FakeLeaderboard({USER_ID})
-    monkeypatch.setattr(handlers, "affection_leaderboard", leaderboard)
     event = make_group_event(
         Message([MessageSegment.at(BOT_ID), MessageSegment.text("点名")])
     )
@@ -1876,9 +1478,9 @@ async def test_directed_message_still_subject_to_hourly_limit(app: App, runtime,
     runtime.complete.assert_not_awaited()
 
 
-async def test_always_reply_member_triggers_without_random_draw(app: App, runtime, monkeypatch):
-    runtime.get_probability.return_value = 0.0
-    runtime.is_always_reply.return_value = True
+async def test_listed_member_replies_by_group_probability(app: App, runtime, monkeypatch):
+    runtime.get_probability.return_value = 100.0
+    runtime.get_meme_enabled.return_value = False
     coordinator = use_random(monkeypatch, 0.1)
     event = make_group_event("名单里的人说话")
 
@@ -1897,13 +1499,13 @@ async def test_always_reply_member_triggers_without_random_draw(app: App, runtim
         await coordinator.close()
 
     runtime.is_always_reply.assert_awaited_once_with(GROUP_ID, USER_ID)
-    runtime.get_probability.assert_not_awaited()
-    runtime.consume_request_slot.assert_not_awaited()
+    runtime.get_probability.assert_awaited_once_with(GROUP_ID)
+    runtime.consume_request_slot.assert_awaited_once_with(GROUP_ID)
     runtime.complete.assert_awaited_once()
 
 
-async def test_always_reply_member_bypasses_exhausted_hourly_limit(app: App, runtime, monkeypatch):
-    runtime.is_always_reply.return_value = True
+async def test_listed_member_respects_exhausted_hourly_limit(app: App, runtime, monkeypatch):
+    runtime.get_probability.return_value = 100.0
     runtime.consume_request_slot.return_value = False
     coordinator = use_random(monkeypatch, 0.1)
     event = make_group_event("名单里的人说话")
@@ -1911,42 +1513,17 @@ async def test_always_reply_member_bypasses_exhausted_hourly_limit(app: App, run
     try:
         async with app.test_matcher() as ctx:
             bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            ctx.should_call_api(
-                "send_group_msg",
-                {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
-                {"message_id": 123},
-            )
             ctx.receive_event(bot, event)
             await ctx.run()
-            await wait_until(lambda: runtime.record.await_count == 2)
     finally:
         await coordinator.close()
 
-    runtime.consume_request_slot.assert_not_awaited()
-    runtime.complete.assert_awaited_once()
+    runtime.consume_request_slot.assert_awaited_once_with(GROUP_ID)
+    runtime.complete.assert_not_awaited()
 
 
-async def test_always_reply_lookup_is_skipped_for_directed_message(app: App, runtime):
-    event = make_group_event(
-        Message([MessageSegment.at(BOT_ID), MessageSegment.text("你好")])
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_api(
-            "send_group_msg",
-            {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
-            {"message_id": 123},
-        )
-        ctx.receive_event(bot, event)
-        await ctx.run()
-        await wait_until(lambda: runtime.record.await_count == 2)
-
-    runtime.is_always_reply.assert_not_awaited()
-
-
-async def test_non_member_still_needs_random_draw(app: App, runtime, monkeypatch):
-    runtime.get_probability.return_value = 0.0
+async def test_unlisted_member_is_ignored_completely(app: App, runtime, monkeypatch):
+    runtime.get_probability.return_value = 100.0
     runtime.is_always_reply.return_value = False
     coordinator = use_random(monkeypatch, 0.0)
     event = make_group_event("名单外的人说话")
@@ -1959,8 +1536,40 @@ async def test_non_member_still_needs_random_draw(app: App, runtime, monkeypatch
     finally:
         await coordinator.close()
 
-    runtime.is_always_reply.assert_awaited_once_with(GROUP_ID, USER_ID)
+    runtime.record.assert_awaited_once()
+    assert runtime.record.await_args.args[0].text == "名单外的人说话"
+    runtime.get_probability.assert_not_awaited()
     runtime.consume_request_slot.assert_not_awaited()
+    runtime.complete.assert_not_awaited()
+
+
+async def test_unlisted_member_cannot_trigger_by_at(app: App, runtime):
+    runtime.is_always_reply.return_value = False
+    event = make_group_event(
+        Message([MessageSegment.at(BOT_ID), MessageSegment.text(" 在吗")])
+    )
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.receive_event(bot, event)
+        await ctx.run()
+
+    runtime.complete.assert_not_awaited()
+    runtime.consume_request_slot.assert_not_awaited()
+
+
+async def test_directed_message_from_unlisted_member_is_ignored(app: App, runtime):
+    runtime.is_always_reply.return_value = False
+    event = make_group_event(
+        Message([MessageSegment.at(BOT_ID), MessageSegment.text(" 你好")])
+    )
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.receive_event(bot, event)
+        await ctx.run()
+
+    runtime.is_always_reply.assert_awaited_once_with(GROUP_ID, USER_ID)
     runtime.complete.assert_not_awaited()
 
 
@@ -2131,7 +1740,8 @@ async def test_always_reply_command_changes_real_store_and_reply(
 
         assert await store.is_always_reply(GROUP_ID, 1001) is True
         assert await store.is_always_reply(GROUP_ID, 9999) is False
-        assert await store.get_probability(GROUP_ID) == 0.0
+        await store.set_probability(GROUP_ID, 100.0)
+        await store.set_meme_enabled(GROUP_ID, False)
 
         async with app.test_matcher() as ctx:
             bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
@@ -2366,12 +1976,8 @@ async def test_pending_draft_does_not_swallow_private_commands(app: App, runtime
             "聊天模型：deepseek-v4.1-flash\n"
             "聊天密钥：未配置\n"
             "Embedding 密钥：未配置\n"
-            "语音模型：DeepSeek TTS\n"
             "语音密钥：已配置（****）\n"
             "语音音色：女声（stella）\n"
-            "阿里云密钥：未配置\n"
-            "阿里云空间：未配置（走千问AI平台）\n"
-            "语音参考：未配置\n"
             "接口 ID：10023437\n"
             "接口密钥：已配置（****）",
             result=None,
@@ -2502,93 +2108,8 @@ async def test_superuser_triggers_without_draw_and_attaches_meme(app, runtime, m
     runtime.consume_request_slot.assert_not_awaited()
 
 
-async def test_top_three_member_attaches_meme(app, runtime, monkeypatch):
-    runtime.get_probability.return_value = 0.0
-    monkeypatch.setattr(
-        handlers, "affection_leaderboard", FakeLeaderboard({USER_ID}, {USER_ID})
-    )
-    coordinator = use_random(monkeypatch, 0.29)
-    event = make_group_event("前三说话")
-
-    try:
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            ctx.should_call_api(
-                "send_group_msg",
-                {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
-                {"message_id": 123},
-            )
-            ctx.should_call_api(
-                "send_group_msg",
-                {
-                    "group_id": GROUP_ID,
-                    "message": MessageSegment.image("https://img/reply.png"),
-                },
-                {"message_id": 124},
-            )
-            ctx.receive_event(bot, event)
-            await ctx.run()
-            await wait_until(lambda: runtime.record.await_count == 2)
-    finally:
-        await coordinator.close()
-
-    runtime.meme.fetch.assert_awaited_once_with("模型回复")
-
-
-async def test_fourth_affection_member_does_not_attach_meme(app, runtime, monkeypatch):
-    runtime.get_probability.return_value = 0.0
-    monkeypatch.setattr(
-        handlers, "affection_leaderboard", FakeLeaderboard({USER_ID}, set())
-    )
-    coordinator = use_random(monkeypatch, 0.29)
-    event = make_group_event("榜内第四说话")
-
-    try:
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            ctx.should_call_api(
-                "send_group_msg",
-                {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
-                {"message_id": 123},
-            )
-            ctx.receive_event(bot, event)
-            await ctx.run()
-            await wait_until(lambda: runtime.record.await_count == 2)
-    finally:
-        await coordinator.close()
-
-    runtime.meme.fetch.assert_not_awaited()
-
-
-async def test_top_three_with_affection_disabled_does_not_attach_meme(
-    app, runtime, monkeypatch
-):
-    runtime.get_probability.return_value = 100.0
-    runtime.get_affection_enabled.return_value = False
-    monkeypatch.setattr(
-        handlers, "affection_leaderboard", FakeLeaderboard({USER_ID}, {USER_ID})
-    )
-    event = make_group_event("前三说话")
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_api(
-            "send_group_msg",
-            {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
-            {"message_id": 123},
-        )
-        ctx.receive_event(bot, event)
-        await ctx.run()
-        await wait_until(lambda: runtime.record.await_count == 2)
-
-    runtime.meme.fetch.assert_not_awaited()
-
-
 async def test_directed_message_does_not_attach_meme(app, runtime, monkeypatch):
     runtime.get_probability.return_value = 100.0
-    monkeypatch.setattr(
-        handlers, "affection_leaderboard", FakeLeaderboard({USER_ID}, {USER_ID})
-    )
     event = make_group_event(
         Message([MessageSegment.at(BOT_ID), MessageSegment.text("点名")])
     )
@@ -2643,25 +2164,35 @@ async def test_meme_fetch_exception_still_records_bot_reply(app, runtime):
     runtime.record.assert_awaited()
 
 
-async def test_always_reply_member_does_not_attach_meme(app, runtime, monkeypatch):
+async def test_listed_member_attaches_meme(app, runtime, monkeypatch):
+    runtime.get_probability.return_value = 100.0
     runtime.is_always_reply.return_value = True
-    monkeypatch.setattr(
-        handlers, "affection_leaderboard", FakeLeaderboard({USER_ID}, {USER_ID})
-    )
-    event = make_group_event("必回成员说话")
+    coordinator = use_random(monkeypatch, 0.1)
+    event = make_group_event("名单成员说话")
 
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_api(
-            "send_group_msg",
-            {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
-            {"message_id": 123},
-        )
-        ctx.receive_event(bot, event)
-        await ctx.run()
-        await wait_until(lambda: runtime.record.await_count == 2)
+    try:
+        async with app.test_matcher() as ctx:
+            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+            ctx.should_call_api(
+                "send_group_msg",
+                {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
+                {"message_id": 123},
+            )
+            ctx.should_call_api(
+                "send_group_msg",
+                {
+                    "group_id": GROUP_ID,
+                    "message": MessageSegment.image("https://img/reply.png"),
+                },
+                {"message_id": 124},
+            )
+            ctx.receive_event(bot, event)
+            await ctx.run()
+            await wait_until(lambda: runtime.record.await_count == 2)
+    finally:
+        await coordinator.close()
 
-    runtime.meme.fetch.assert_not_awaited()
+    runtime.meme.fetch.assert_awaited_once_with("模型回复")
 
 
 @pytest.mark.parametrize(
@@ -3026,34 +2557,6 @@ async def test_voice_command_requires_superuser(app: App, runtime):
     runtime.complete.assert_not_awaited()
 
 
-async def test_affection_leaderboard_first_member_gets_voice(
-    app: App, runtime, monkeypatch
-):
-    leaderboard = FakeLeaderboard(members={USER_ID}, top={USER_ID})
-    monkeypatch.setattr(handlers, "affection_leaderboard", leaderboard)
-    use_random(monkeypatch, 0.9)
-    event = make_group_event(
-        Message([MessageSegment.at(BOT_ID), MessageSegment.text("你好")]),
-        to_me=True,
-    )
-    encoded = base64.b64encode(b"audio-bytes").decode()
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        send_group_msg = AsyncMock(return_value={"message_id": 123})
-        bot.send_group_msg = send_group_msg
-        ctx.receive_event(bot, event)
-        await ctx.run()
-        await wait_until(lambda: runtime.record.await_count == 2)
-
-    send_group_msg.assert_awaited_once_with(
-        group_id=GROUP_ID,
-        message=MessageSegment.record(f"base64://{encoded}"),
-    )
-    runtime.synthesize.assert_awaited_once()
-    assert (GROUP_ID, USER_ID) in leaderboard.calls
-
-
 async def test_voice_send_failure_falls_back_to_text(
     app: App, runtime, monkeypatch
 ):
@@ -3244,726 +2747,3 @@ async def test_video_feature_can_be_disabled(app: App, runtime, monkeypatch):
 
     runtime.complete_prompt.assert_not_awaited()
     assert send_group_msg.await_args.kwargs["message"].type == "record"
-
-
-async def test_third_rank_member_gets_bilibili_video(
-    app: App, runtime, monkeypatch
-):
-    handlers.config.group_chat_memory_video_enabled = True
-    runtime.complete_prompt.return_value = '{"search": true, "keyword": "派蒙"}'
-    search = use_video(monkeypatch)
-    monkeypatch.setattr(
-        handlers,
-        "affection_leaderboard",
-        FakeLeaderboard(ranking=[9001, 9002, USER_ID]),
-    )
-    use_random(monkeypatch, 0.7)
-    event = make_group_event(
-        Message([MessageSegment.at(BOT_ID), MessageSegment.text("来个派蒙的视频")]),
-        to_me=True,
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        send_group_msg = AsyncMock(return_value={"message_id": 123})
-        bot.send_group_msg = send_group_msg
-        ctx.receive_event(bot, event)
-        await ctx.run()
-        await wait_until(lambda: runtime.record.await_count == 2)
-
-    search.assert_awaited_once_with("派蒙")
-    sent = send_group_msg.await_args.kwargs["message"]
-    assert sent[1] == MessageSegment.image("https://i1.hdslb.com/bfs/archive/cover.jpg")
-    runtime.synthesize.assert_not_awaited()
-
-
-async def test_fourth_rank_member_cannot_trigger_video(
-    app: App, runtime, monkeypatch
-):
-    handlers.config.group_chat_memory_video_enabled = True
-    search = use_video(monkeypatch)
-    monkeypatch.setattr(
-        handlers,
-        "affection_leaderboard",
-        FakeLeaderboard(ranking=[9001, 9002, 9003, USER_ID]),
-    )
-    use_random(monkeypatch, 0.9)
-    event = make_group_event(
-        Message([MessageSegment.at(BOT_ID), MessageSegment.text("来个派蒙的视频")]),
-        to_me=True,
-        message_id=321,
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        send_group_msg = AsyncMock(return_value={"message_id": 123})
-        bot.send_group_msg = send_group_msg
-        ctx.receive_event(bot, event)
-        await ctx.run()
-        await wait_until(lambda: runtime.record.await_count == 2)
-
-    runtime.complete_prompt.assert_not_awaited()
-    search.assert_not_awaited()
-    assert send_group_msg.await_args.kwargs["message"] == Message(
-        [MessageSegment.reply(321), MessageSegment.text("模型回复")]
-    )
-
-
-async def test_third_rank_member_still_gets_no_voice(app: App, runtime, monkeypatch):
-    handlers.config.group_chat_memory_video_enabled = True
-    monkeypatch.setattr(
-        handlers,
-        "affection_leaderboard",
-        FakeLeaderboard(ranking=[9001, 9002, USER_ID]),
-    )
-    use_random(monkeypatch, 0.5)
-    event = make_group_event(
-        Message([MessageSegment.at(BOT_ID), MessageSegment.text("你好")]),
-        to_me=True,
-        message_id=321,
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        send_group_msg = AsyncMock(return_value={"message_id": 123})
-        bot.send_group_msg = send_group_msg
-        ctx.receive_event(bot, event)
-        await ctx.run()
-        await wait_until(lambda: runtime.record.await_count == 2)
-
-    runtime.synthesize.assert_not_awaited()
-    runtime.complete_prompt.assert_not_awaited()
-    assert send_group_msg.await_args.kwargs["message"] == Message(
-        [MessageSegment.reply(321), MessageSegment.text("模型回复")]
-    )
-
-
-async def test_voice_model_query_defaults_to_deepseek(app: App, runtime):
-    event = make_private_event(content="/设置语音模型", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, "当前语音模型：DeepSeek TTS", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.voice_model_matcher)
-
-
-@pytest.mark.parametrize(
-    ("argument", "provider", "label"),
-    [
-        ("qwen", "qwen", "阿里云 Qwen TTS Next"),
-        ("阿里云", "qwen", "阿里云 Qwen TTS Next"),
-        ("deepseek", "deepseek", "DeepSeek TTS"),
-    ],
-)
-async def test_voice_model_switch_updates_provider(
-    app: App, runtime, monkeypatch, argument, provider, label
-):
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-    event = make_private_event(
-        content=f"/设置语音模型 {argument}", user_id=SUPERUSER_ID
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, f"语音模型已切换为：{label}。", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.voice_model_matcher)
-
-    setter.assert_awaited_once_with("tts_provider", provider)
-    assert handlers.config.group_chat_memory_tts_provider == provider
-
-
-async def test_voice_model_rejects_unknown_provider(app: App, runtime, monkeypatch):
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-    event = make_private_event(content="/设置语音模型 gpt", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, handlers.INVALID_VOICE_MODEL, result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.voice_model_matcher)
-
-    setter.assert_not_awaited()
-
-
-async def test_voice_model_rejects_group_chat(app: App, runtime, monkeypatch):
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-    event = make_group_event("/设置语音模型 qwen", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, "请在私聊中设置语音模型。", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.voice_model_matcher)
-
-    setter.assert_not_awaited()
-
-
-async def test_qwen_workspace_query_and_setting(app: App, runtime, monkeypatch):
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-
-    query = make_private_event(content="/设置阿里云空间", user_id=SUPERUSER_ID)
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            query, "当前阿里云空间：未配置", result=None, bot=bot
-        )
-        ctx.receive_event(bot, query)
-        ctx.should_finished(handlers.qwen_workspace_matcher)
-
-    update = make_private_event(
-        content="/设置阿里云空间 ws-test_123", user_id=SUPERUSER_ID
-    )
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            update, "阿里云百炼业务空间已更新。", result=None, bot=bot
-        )
-        ctx.receive_event(bot, update)
-        ctx.should_finished(handlers.qwen_workspace_matcher)
-
-    setter.assert_awaited_once_with("qwen_workspace_id", "ws-test_123")
-    assert handlers.config.group_chat_memory_qwen_workspace_id == "ws-test_123"
-
-
-async def test_qwen_workspace_rejects_invalid_id(app: App, runtime, monkeypatch):
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-    event = make_private_event(
-        content="/设置阿里云空间 bad space", user_id=SUPERUSER_ID
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, handlers.INVALID_QWEN_WORKSPACE, result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.qwen_workspace_matcher)
-
-    setter.assert_not_awaited()
-
-
-async def test_qwen_reference_set_url_and_clear(app: App, runtime, monkeypatch):
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-
-    query = make_private_event(content="/设置语音参考", user_id=SUPERUSER_ID)
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            query,
-            "当前语音参考：未配置\n还没有保存的语音参考，直接发送 /设置语音参考 <URL或路径> 添加。",
-            result=None,
-            bot=bot,
-        )
-        ctx.receive_event(bot, query)
-        ctx.should_finished(handlers.qwen_reference_matcher)
-
-    update = make_private_event(
-        content="/设置语音参考 https://example.com/ref.wav", user_id=SUPERUSER_ID
-    )
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            update,
-            "语音参考已切换为：链接（example.com）。"
-            " 当前语音模型是 DeepSeek，参考音频只在 Qwen 下生效，"
-            "需要时用 /设置语音模型 qwen 切换。",
-            result=None,
-            bot=bot,
-        )
-        ctx.receive_event(bot, update)
-        ctx.should_finished(handlers.qwen_reference_matcher)
-
-    assert (
-        handlers.config.group_chat_memory_qwen_reference
-        == "https://example.com/ref.wav"
-    )
-
-    clear = make_private_event(content="/设置语音参考 清除", user_id=SUPERUSER_ID)
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(clear, "语音参考已清除。", result=None, bot=bot)
-        ctx.receive_event(bot, clear)
-        ctx.should_finished(handlers.qwen_reference_matcher)
-
-    assert handlers.config.group_chat_memory_qwen_reference == ""
-    assert setter.await_count == 2
-
-
-async def test_qwen_reference_accepts_local_file(
-    app: App, runtime, monkeypatch, tmp_path
-):
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-    reference = tmp_path / "xiaoxiao.wav"
-    reference.write_bytes(b"reference")
-    event = make_private_event(
-        content=f"/设置语音参考 {reference}", user_id=SUPERUSER_ID
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event,
-            "语音参考已切换为：xiaoxiao（xiaoxiao.wav）。"
-            " 当前语音模型是 DeepSeek，参考音频只在 Qwen 下生效，"
-            "需要时用 /设置语音模型 qwen 切换。",
-            result=None,
-            bot=bot,
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.qwen_reference_matcher)
-
-    setter.assert_awaited_once_with("qwen_reference", str(reference.resolve()))
-
-
-async def test_qwen_reference_rejects_missing_file(app: App, runtime, monkeypatch):
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-    event = make_private_event(
-        content="/设置语音参考 /no/such/reference.wav", user_id=SUPERUSER_ID
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, handlers.INVALID_QWEN_REFERENCE, result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.qwen_reference_matcher)
-
-    setter.assert_not_awaited()
-
-
-def use_references(runtime, references: list[tuple[str, str]]) -> None:
-    runtime.list_voice_references.return_value = references
-
-
-async def test_qwen_reference_list_marks_current_preset(app: App, runtime):
-    handlers.config.group_chat_memory_tts_provider = "qwen"
-    handlers.config.group_chat_memory_qwen_reference = "/data/mantou_voice.wav"
-    use_references(
-        runtime,
-        [("馒头", "/data/mantou_voice.wav"), ("参考语音", "/data/参考语音.mp3")],
-    )
-    event = make_private_event(content="/设置语音参考", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event,
-            "当前语音参考：馒头（mantou_voice.wav）\n"
-            "语音参考列表（2 个）：\n"
-            "1. 馒头（mantou_voice.wav）  ← 当前\n"
-            "2. 参考语音（参考语音.mp3）\n"
-            "发送 /设置语音参考 切换 <序号或名称> 切换。",
-            result=None,
-            bot=bot,
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.qwen_reference_matcher)
-
-
-async def test_qwen_reference_switch_by_index_and_name(
-    app: App, runtime, monkeypatch
-):
-    handlers.config.group_chat_memory_tts_provider = "qwen"
-    handlers.config.group_chat_memory_qwen_reference = "/data/mantou_voice.wav"
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-    use_references(
-        runtime,
-        [("馒头", "/data/mantou_voice.wav"), ("参考语音", "/data/参考语音.mp3")],
-    )
-
-    cases = (
-        ("/设置语音参考 切换 2", "参考语音", "参考语音.mp3"),
-        ("/设置语音参考 切换 馒头", "馒头", "mantou_voice.wav"),
-    )
-    for content, name, display in cases:
-        event = make_private_event(content=content, user_id=SUPERUSER_ID)
-        async with app.test_matcher() as ctx:
-            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-            ctx.should_call_send(
-                event,
-                f"语音参考已切换为：{name}（{display}）。",
-                result=None,
-                bot=bot,
-            )
-            ctx.receive_event(bot, event)
-            ctx.should_finished(handlers.qwen_reference_matcher)
-
-    assert handlers.config.group_chat_memory_qwen_reference == "/data/mantou_voice.wav"
-    assert setter.await_count == 2
-
-
-async def test_qwen_reference_switch_reports_unknown_target(app: App, runtime):
-    use_references(runtime, [("馒头", "/data/mantou_voice.wav")])
-    event = make_private_event(content="/设置语音参考 切换 9", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, handlers.QWEN_REFERENCE_NOT_FOUND, result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.qwen_reference_matcher)
-
-
-async def test_qwen_reference_add_registers_and_switches(
-    app: App, runtime, monkeypatch, tmp_path
-):
-    handlers.config.group_chat_memory_tts_provider = "qwen"
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-    reference = tmp_path / "参考语音.mp3"
-    reference.write_bytes(b"mp3")
-    event = make_private_event(
-        content=f"/设置语音参考 添加 参考语音 {reference}", user_id=SUPERUSER_ID
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event,
-            "语音参考已切换为：参考语音（参考语音.mp3）。",
-            result=None,
-            bot=bot,
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.qwen_reference_matcher)
-
-    runtime.add_voice_reference.assert_awaited_once_with(
-        "参考语音", str(reference.resolve())
-    )
-    setter.assert_awaited_once_with("qwen_reference", str(reference.resolve()))
-
-
-async def test_qwen_reference_add_rejects_missing_file(app: App, runtime):
-    event = make_private_event(
-        content="/设置语音参考 添加 坏的 /no/such/voice.mp3", user_id=SUPERUSER_ID
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, handlers.INVALID_QWEN_REFERENCE, result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.qwen_reference_matcher)
-
-    runtime.add_voice_reference.assert_not_awaited()
-
-
-async def test_qwen_reference_delete_active_clears_current(app: App, runtime):
-    handlers.config.group_chat_memory_qwen_reference = "/data/mantou_voice.wav"
-    use_references(runtime, [("馒头", "/data/mantou_voice.wav")])
-    event = make_private_event(
-        content="/设置语音参考 删除 馒头", user_id=SUPERUSER_ID
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event,
-            "已删除语音参考：馒头，它正在使用，当前参考已清空。",
-            result=None,
-            bot=bot,
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.qwen_reference_matcher)
-
-    runtime.remove_voice_reference.assert_awaited_once_with("馒头")
-    assert handlers.config.group_chat_memory_qwen_reference == ""
-
-
-async def test_qwen_provider_voice_reply_uses_qwen_client(
-    app: App, runtime, monkeypatch
-):
-    runtime.is_voice_member.return_value = True
-    handlers.config.group_chat_memory_tts_provider = "qwen"
-    handlers.config.group_chat_memory_qwen_api_key = SecretStr("sk-qwen")
-    handlers.config.group_chat_memory_qwen_workspace_id = "ws-test"
-    handlers.config.group_chat_memory_qwen_reference = "https://example.com/ref.wav"
-    use_random(monkeypatch, 0.9)
-    event = make_group_event(
-        Message([MessageSegment.at(BOT_ID), MessageSegment.text("你好")]),
-        to_me=True,
-    )
-    encoded = base64.b64encode(b"qwen-audio").decode()
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        send_group_msg = AsyncMock(return_value={"message_id": 123})
-        bot.send_group_msg = send_group_msg
-        ctx.receive_event(bot, event)
-        await ctx.run()
-        await wait_until(lambda: runtime.record.await_count == 2)
-
-    send_group_msg.assert_awaited_once_with(
-        group_id=GROUP_ID,
-        message=MessageSegment.record(f"base64://{encoded}"),
-    )
-    runtime.qwen_synthesize.assert_awaited_once_with("模型回复")
-    runtime.synthesize.assert_not_awaited()
-
-
-async def test_qwen_without_reference_falls_back_to_text(
-    app: App, runtime, monkeypatch
-):
-    runtime.is_voice_member.return_value = True
-    handlers.config.group_chat_memory_tts_provider = "qwen"
-    handlers.config.group_chat_memory_qwen_api_key = SecretStr("sk-qwen")
-    handlers.config.group_chat_memory_qwen_workspace_id = "ws-test"
-    handlers.config.group_chat_memory_qwen_reference = ""
-    use_random(monkeypatch, 0.1)
-    event = make_group_event(
-        Message([MessageSegment.at(BOT_ID), MessageSegment.text("你好")]),
-        to_me=True,
-    )
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        send_group_msg = AsyncMock(return_value={"message_id": 123})
-        bot.send_group_msg = send_group_msg
-        ctx.receive_event(bot, event)
-        await ctx.run()
-        await wait_until(lambda: runtime.record.await_count == 2)
-
-    send_group_msg.assert_awaited_once_with(
-        group_id=GROUP_ID, message=MessageSegment.text("模型回复")
-    )
-    runtime.qwen_synthesize.assert_not_awaited()
-
-
-async def test_voice_command_reports_qwen_configuration_missing(
-    app: App, runtime
-):
-    handlers.config.group_chat_memory_tts_provider = "qwen"
-    handlers.config.group_chat_memory_qwen_api_key = SecretStr("sk-qwen")
-    handlers.config.group_chat_memory_qwen_workspace_id = "ws-test"
-    handlers.config.group_chat_memory_qwen_reference = ""
-    event = make_group_event("/语音", user_id=SUPERUSER_ID, reply=quoted_reply())
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, handlers.QWEN_VOICE_NOT_CONFIGURED, result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.voice_matcher)
-
-    runtime.qwen_synthesize.assert_not_awaited()
-
-
-async def test_generate_mantou_voice_saves_sample_and_switches_provider(
-    app: App, runtime, monkeypatch, tmp_path
-):
-    handlers.config.group_chat_memory_qwen_api_key = SecretStr("sk-qwen")
-    handlers.config.group_chat_memory_qwen_workspace_id = ""
-    monkeypatch.setattr(
-        handlers.config,
-        "group_chat_memory_db_path_override",
-        str(tmp_path / "memory.db"),
-    )
-    setter = AsyncMock()
-    monkeypatch.setattr(handlers.store, "set_runtime_config", setter)
-    event = make_private_event(content="/生成馒头音色", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event,
-            "馒头固定音色已生成并保存，已切换为 Qwen 语音。"
-            "之后 /语音 和自动语音都会使用这个元气小女孩音色。",
-            result=None,
-            bot=bot,
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.mantou_voice_matcher)
-
-    sample = tmp_path / handlers.MANTOU_VOICE_FILENAME
-    assert sample.read_bytes() == b"mantou-audio"
-    assert [call.args for call in setter.await_args_list] == [
-        ("qwen_reference", str(sample)),
-        ("tts_provider", "qwen"),
-    ]
-    assert handlers.config.group_chat_memory_qwen_reference == str(sample)
-    assert handlers.config.group_chat_memory_tts_provider == "qwen"
-    runtime.add_voice_reference.assert_awaited_once_with("馒头", str(sample))
-    runtime.qwen_sample.assert_awaited_once_with(
-        handlers.MANTOU_VOICE_SAMPLE,
-        description=handlers.MANTOU_VOICE_DESCRIPTION,
-    )
-
-
-async def test_startup_registers_current_reference_as_mantou(app: App, runtime):
-    handlers.config.group_chat_memory_qwen_reference = "/data/mantou_voice.wav"
-    use_references(runtime, [])
-    runtime.add_voice_reference.reset_mock()
-
-    await handlers._register_current_reference()
-
-    runtime.add_voice_reference.assert_awaited_once_with(
-        "馒头", "/data/mantou_voice.wav"
-    )
-
-
-async def test_startup_skips_unknown_name_clash(app: App, runtime):
-    handlers.config.group_chat_memory_qwen_reference = "/data/参考语音.mp3"
-    use_references(runtime, [("参考语音", "/data/old.wav")])
-    runtime.add_voice_reference.reset_mock()
-
-    await handlers._register_current_reference()
-
-    runtime.add_voice_reference.assert_awaited_once_with(
-        "参考语音2", "/data/参考语音.mp3"
-    )
-
-
-async def test_startup_keeps_known_reference(app: App, runtime):
-    handlers.config.group_chat_memory_qwen_reference = "/data/mantou_voice.wav"
-    use_references(runtime, [("馒头", "/data/mantou_voice.wav")])
-    runtime.add_voice_reference.reset_mock()
-
-    await handlers._register_current_reference()
-
-    runtime.add_voice_reference.assert_not_awaited()
-
-
-async def test_generate_mantou_voice_requires_qwen_configuration(app: App, runtime):
-    handlers.config.group_chat_memory_qwen_api_key = SecretStr("")
-    handlers.config.group_chat_memory_qwen_workspace_id = ""
-    event = make_private_event(content="/生成馒头音色", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, handlers.VOICE_SAMPLE_NOT_CONFIGURED, result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.mantou_voice_matcher)
-
-    runtime.qwen_sample.assert_not_awaited()
-
-
-async def test_generate_mantou_voice_reports_failure(app: App, runtime):
-    handlers.config.group_chat_memory_qwen_api_key = SecretStr("sk-qwen")
-    handlers.config.group_chat_memory_qwen_workspace_id = "ws-test"
-    runtime.qwen_sample.side_effect = TTSError("boom")
-    event = make_private_event(content="/生成馒头音色", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, handlers.VOICE_SAMPLE_FAILED, result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.mantou_voice_matcher)
-
-
-async def test_generate_mantou_voice_rejects_group_chat(app: App, runtime):
-    event = make_group_event("/生成馒头音色", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, "请在私聊中生成馒头音色。", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.mantou_voice_matcher)
-
-
-async def test_generate_mantou_voice_requires_superuser(app: App, runtime):
-    event = make_private_event(content="/生成馒头音色", user_id=USER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(event, handlers.PERMISSION_DENIED, result=None, bot=bot)
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.mantou_voice_matcher)
-
-    runtime.qwen_sample.assert_not_awaited()
-
-
-async def test_export_mantou_voice_uploads_file(
-    app: App, runtime, monkeypatch, tmp_path
-):
-    monkeypatch.setattr(
-        handlers.config,
-        "group_chat_memory_db_path_override",
-        str(tmp_path / "memory.db"),
-    )
-    sample = tmp_path / handlers.MANTOU_VOICE_FILENAME
-    sample.write_bytes(b"export-me")
-    event = make_private_event(content="/导出馒头音色", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        bot.call_api = AsyncMock(return_value={"file_id": "file-1"})
-        ctx.should_call_send(
-            event, "馒头音色已导出：mantou_voice.wav（9 字节）", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.export_mantou_voice_matcher)
-
-    bot.call_api.assert_awaited_once()
-    assert bot.call_api.await_args.args[0] == "upload_private_file"
-    kwargs = bot.call_api.await_args.kwargs
-    assert kwargs["user_id"] == SUPERUSER_ID
-    assert kwargs["name"] == "mantou_voice.wav"
-    assert kwargs["file"] == "base64://ZXhwb3J0LW1l"
-
-
-async def test_export_mantou_voice_without_sample(app: App, runtime, monkeypatch, tmp_path):
-    monkeypatch.setattr(
-        handlers.config,
-        "group_chat_memory_db_path_override",
-        str(tmp_path / "memory.db"),
-    )
-    event = make_private_event(content="/导出馒头音色", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, handlers.VOICE_EXPORT_MISSING, result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.export_mantou_voice_matcher)
-
-
-async def test_export_mantou_voice_rejects_group_chat(app: App, runtime):
-    event = make_group_event("/导出馒头音色", user_id=SUPERUSER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(
-            event, "请在私聊中导出馒头音色。", result=None, bot=bot
-        )
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.export_mantou_voice_matcher)
-
-
-async def test_export_mantou_voice_requires_superuser(app: App, runtime):
-    event = make_private_event(content="/导出馒头音色", user_id=USER_ID)
-
-    async with app.test_matcher() as ctx:
-        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
-        ctx.should_call_send(event, handlers.PERMISSION_DENIED, result=None, bot=bot)
-        ctx.receive_event(bot, event)
-        ctx.should_finished(handlers.export_mantou_voice_matcher)

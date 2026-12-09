@@ -72,18 +72,12 @@ class ReplyCoordinator:
         self._groups: dict[int, _GroupState] = {}
         self._closing = False
 
-    async def should_random_reply(
-        self, group_id: int, *, minimum_probability: float = 0.0
-    ) -> bool:
+    async def should_random_reply(self, group_id: int) -> bool:
         """按当前群概率判断是否随机回复：0% 永不、100% 必定。
 
         概率每次从存储读取，管理命令修改后立即生效。0 与 100 的边界不消耗随机值。
-        `minimum_probability` 用于好感榜等额外加成：取群概率与该值的较大者，
-        仍然只消耗一次随机值。
         """
-        probability = max(
-            await self._store.get_probability(group_id), minimum_probability
-        )
+        probability = await self._store.get_probability(group_id)
         if probability <= 0.0:
             return False
         if probability >= 100.0:
@@ -95,7 +89,7 @@ class ReplyCoordinator:
     ) -> str:
         """在可用的回复形式里等概率选一个：普通文字、引用文字、语音、B站视频。
 
-        语音和 B站视频只对榜一和语音名单成员开放；某个形式当前不可用时直接不参与
+        语音和 B站视频只对 /语音名单 成员开放；某个形式当前不可用时直接不参与
         抽签，所以普通群友是文字/引用各一半，名单成员是四种形式各占四分之一。
         每次回复只消耗一次随机值。
         """
