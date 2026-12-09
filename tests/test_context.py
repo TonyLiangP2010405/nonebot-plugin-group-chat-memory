@@ -102,6 +102,13 @@ class TestContextBuilder:
         assert [message.text for message in context.recent_messages] == ["m2", "m3", "m4"]
         assert context.long_term_chunks == []
 
+    async def test_attaches_provided_system_prompt(self, store, tmp_path):
+        context = await ContextBuilder(
+            make_config(tmp_path), store, FakeEmbedding()
+        ).build(100, "你好", system_prompt="你是娜洛。")
+
+        assert context.system_prompt == "你是娜洛。"
+
     async def test_returns_at_most_configured_long_term_chunks(self, store, tmp_path):
         for index in range(6):
             await seed_chunk(
@@ -307,6 +314,16 @@ class TestBuildChatMessages:
         assert "你是测试助手。" in messages[0]["content"]
         assert "群友" in messages[0]["content"]
         assert "Bot" in messages[0]["content"]
+
+    def test_context_system_prompt_overrides_config_prompt(self):
+        config = Config(group_chat_memory_system_prompt="你是馒头。")
+
+        messages = build_chat_messages(
+            config, ChatContext(system_prompt="你是娜洛。"), "在吗"
+        )
+
+        assert "你是娜洛。" in messages[0]["content"]
+        assert "你是馒头。" not in messages[0]["content"]
 
     def test_orders_long_term_recent_and_current_input(self):
         context = ChatContext(

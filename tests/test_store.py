@@ -946,3 +946,70 @@ class TestGroupEnabled:
             assert await store.get_probability(100) == pytest.approx(12.5)
         finally:
             await store.close()
+
+
+class TestPersona:
+    async def test_unknown_group_defaults_to_mantou(self, store):
+        assert await store.get_persona(100) == "mantou"
+
+    async def test_set_and_get_persona(self, store):
+        await store.set_persona(100, "naluo")
+
+        assert await store.get_persona(100) == "naluo"
+        assert await store.get_persona(200) == "mantou"
+
+    async def test_persona_survives_restart(self, tmp_path):
+        config = make_config(tmp_path)
+        first = await open_store(config)
+        try:
+            await first.set_persona(100, "naluo")
+        finally:
+            await first.close()
+
+        second = await open_store(config)
+        try:
+            assert await second.get_persona(100) == "naluo"
+        finally:
+            await second.close()
+
+    async def test_switching_persona_keeps_other_settings(self, store):
+        await store.set_probability(100, 12.5)
+        await store.set_hourly_limit(100, 42)
+
+        await store.set_persona(100, "naluo")
+        await store.set_persona(100, "mantou")
+
+        assert await store.get_persona(100) == "mantou"
+        assert await store.get_probability(100) == pytest.approx(12.5)
+        assert await store.get_hourly_limit(100) == 42
+
+    async def test_set_persona_rejects_blank_key(self, store):
+        with pytest.raises(ValueError):
+            await store.set_persona(100, "   ")
+
+    async def test_legacy_database_gains_persona_column(self, tmp_path):
+        path = tmp_path / "legacy-persona.db"
+        connection = sqlite3.connect(path)
+        try:
+            connection.execute(
+                "CREATE TABLE groups ("
+                "group_id INTEGER PRIMARY KEY, "
+                "probability REAL NOT NULL DEFAULT 0, "
+                "updated_at TEXT NOT NULL)"
+            )
+            connection.execute(
+                "INSERT INTO groups(group_id, probability, updated_at) "
+                "VALUES (100, 12.5, 'now')"
+            )
+            connection.commit()
+        finally:
+            connection.close()
+
+        store = await open_store(make_config(tmp_path, filename="legacy-persona.db"))
+        try:
+            assert await store.get_persona(100) == "mantou"
+            await store.set_persona(100, "naluo")
+            assert await store.get_persona(100) == "naluo"
+            assert await store.get_probability(100) == pytest.approx(12.5)
+        finally:
+            await store.close()

@@ -138,6 +138,8 @@ async def runtime(monkeypatch):
     set_meme_enabled = AsyncMock()
     get_group_enabled = AsyncMock(return_value=True)
     set_group_enabled = AsyncMock()
+    get_persona = AsyncMock(return_value="mantou")
+    set_persona = AsyncMock()
     is_always_reply = AsyncMock(return_value=True)
     add_always_reply = AsyncMock(return_value=True)
     remove_always_reply = AsyncMock(return_value=True)
@@ -173,6 +175,8 @@ async def runtime(monkeypatch):
     monkeypatch.setattr(handlers.store, "set_meme_enabled", set_meme_enabled)
     monkeypatch.setattr(handlers.store, "get_group_enabled", get_group_enabled)
     monkeypatch.setattr(handlers.store, "set_group_enabled", set_group_enabled)
+    monkeypatch.setattr(handlers.store, "get_persona", get_persona)
+    monkeypatch.setattr(handlers.store, "set_persona", set_persona)
     monkeypatch.setattr(handlers.store, "consume_request_slot", consume_request_slot)
     monkeypatch.setattr(handlers.store, "is_always_reply", is_always_reply)
     monkeypatch.setattr(handlers.store, "add_always_reply", add_always_reply)
@@ -227,6 +231,8 @@ async def runtime(monkeypatch):
             set_meme_enabled=set_meme_enabled,
             get_group_enabled=get_group_enabled,
             set_group_enabled=set_group_enabled,
+            get_persona=get_persona,
+            set_persona=set_persona,
             consume_request_slot=consume_request_slot,
             is_always_reply=is_always_reply,
             add_always_reply=add_always_reply,
@@ -271,7 +277,9 @@ async def test_directed_message_always_replies_and_records_bot(app: App, runtime
         await ctx.run()
         await wait_until(lambda: runtime.record.await_count == 2)
 
-    runtime.build.assert_awaited_once_with(GROUP_ID, "你好")
+    runtime.build.assert_awaited_once()
+    assert runtime.build.await_args.args[:2] == (GROUP_ID, "你好")
+    assert "馒头" in runtime.build.await_args.kwargs["system_prompt"]
     runtime.complete.assert_awaited_once()
     assert runtime.complete.await_args.args[1] == "你好"
     incoming, outgoing = (call.args[0] for call in runtime.record.await_args_list)
@@ -1197,6 +1205,110 @@ def use_random(monkeypatch, value: float) -> ReplyCoordinator:
     )
     monkeypatch.setattr(handlers, "coordinator", coordinator)
     return coordinator
+
+
+async def test_persona_query_lists_available(app: App, runtime):
+    event = make_group_event("/人格", user_id=SUPERUSER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(
+            event, "当前群人格：馒头\n可切换：馒头、娜洛", result=None, bot=bot
+        )
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.persona_matcher)
+
+    runtime.get_persona.assert_awaited_once_with(GROUP_ID)
+    runtime.set_persona.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    ("value", "key", "name"),
+    [
+        ("娜洛", "naluo", "娜洛"),
+        ("naluo", "naluo", "娜洛"),
+        ("野咖啡", "naluo", "娜洛"),
+        ("馒头", "mantou", "馒头"),
+    ],
+)
+async def test_persona_switch(app: App, runtime, value, key, name):
+    event = make_group_event(f"/人格 {value}", user_id=SUPERUSER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(
+            event, f"已切换当前群人格：{name}。", result=None, bot=bot
+        )
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.persona_matcher)
+
+    runtime.set_persona.assert_awaited_once_with(GROUP_ID, key)
+
+
+async def test_persona_switch_alias_works(app: App, runtime):
+    event = make_group_event("/切换人格 娜洛", user_id=SUPERUSER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(
+            event, "已切换当前群人格：娜洛。", result=None, bot=bot
+        )
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.persona_matcher)
+
+    runtime.set_persona.assert_awaited_once_with(GROUP_ID, "naluo")
+
+
+async def test_persona_rejects_unknown_name(app: App, runtime):
+    event = make_group_event("/人格 咖啡恶魔的朋友", user_id=SUPERUSER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(
+            event, "没有这个人格，可用：馒头、娜洛。", result=None, bot=bot
+        )
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.persona_matcher)
+
+    runtime.set_persona.assert_not_awaited()
+
+
+async def test_persona_requires_superuser(app: App, runtime):
+    event = make_group_event("/人格 娜洛", user_id=USER_ID)
+
+    async with app.test_matcher() as ctx:
+        bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+        ctx.should_call_send(event, handlers.PERMISSION_DENIED, result=None, bot=bot)
+        ctx.receive_event(bot, event)
+        ctx.should_finished(handlers.persona_matcher)
+
+    runtime.set_persona.assert_not_awaited()
+
+
+async def test_naluo_persona_prompt_is_used_for_reply(app: App, runtime, monkeypatch):
+    runtime.get_persona.return_value = "naluo"
+    runtime.get_probability.return_value = 100.0
+    runtime.get_meme_enabled.return_value = False
+    coordinator = use_random(monkeypatch, 0.1)
+    event = make_group_event("来杯咖啡")
+
+    try:
+        async with app.test_matcher() as ctx:
+            bot = ctx.create_bot(base=Bot, self_id=str(BOT_ID))
+            ctx.should_call_api(
+                "send_group_msg",
+                {"group_id": GROUP_ID, "message": MessageSegment.text("模型回复")},
+                {"message_id": 123},
+            )
+            ctx.receive_event(bot, event)
+            await ctx.run()
+            await wait_until(lambda: runtime.record.await_count == 2)
+    finally:
+        await coordinator.close()
+
+    prompt = runtime.build.await_args.kwargs["system_prompt"]
+    assert "娜洛" in prompt
+    assert "野咖啡" in prompt
 
 
 async def test_superuser_reply_switch_query_reports_disabled_state(app: App, runtime):

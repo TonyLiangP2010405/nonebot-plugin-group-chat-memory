@@ -43,3 +43,4 @@ class ChatContext(BaseModel):
 
     recent_messages: list[Message] = Field(default_factory=list)
     long_term_chunks: list[Chunk] = Field(default_factory=list)
+    system_prompt: str = ""

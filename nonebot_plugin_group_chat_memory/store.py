@@ -18,6 +18,7 @@ from .config import (
     Config,
 )
 from .models import Chunk, ChunkStatus, Message
+from .personas import DEFAULT_PERSONA
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,7 @@ _SCHEMA_STATEMENTS = (
             CHECK (meme_enabled IN (0, 1)),
         enabled INTEGER NOT NULL DEFAULT 1
             CHECK (enabled IN (0, 1)),
+        persona TEXT NOT NULL DEFAULT 'mantou',
         updated_at TEXT NOT NULL
     )
     """,
@@ -195,6 +197,7 @@ class MemoryStore:
                     await self._ensure_groups_superuser_reply(tx)
                     await self._ensure_groups_meme_enabled(tx)
                     await self._ensure_groups_enabled(tx)
+                    await self._ensure_groups_persona(tx)
                     await self._ensure_dimensions(tx)
                     if use_sqlite_vec:
                         await tx.execute(
@@ -411,6 +414,39 @@ class MemoryStore:
                     self._default_probability,
                     self._default_hourly_limit,
                     int(enabled),
+                    _format_timestamp(_utc_now()),
+                ),
+            )
+
+    async def get_persona(self, group_id: int) -> str:
+        """返回当前群使用的人格 key；未配置的群使用默认人格。"""
+        async with self._lock:
+            db = self._require_db()
+            cursor = await db.execute(
+                "SELECT persona FROM groups WHERE group_id = ?", (group_id,)
+            )
+            row = await cursor.fetchone()
+            await cursor.close()
+        if row is None:
+            return DEFAULT_PERSONA
+        return str(row["persona"])
+
+    async def set_persona(self, group_id: int, persona: str) -> None:
+        """设置当前群的人格 key。"""
+        value = persona.strip()
+        if not value:
+            raise ValueError("人格 key 不能为空。")
+        async with self._transaction() as db:
+            await db.execute(
+                "INSERT INTO groups"
+                "(group_id, probability, hourly_limit, persona, updated_at) "
+                "VALUES (?, ?, ?, ?, ?) ON CONFLICT(group_id) DO UPDATE SET "
+                "persona = excluded.persona, updated_at = excluded.updated_at",
+                (
+                    group_id,
+                    self._default_probability,
+                    self._default_hourly_limit,
+                    value,
                     _format_timestamp(_utc_now()),
                 ),
             )
@@ -871,6 +907,16 @@ class MemoryStore:
         if not any(row["name"] == "enabled" for row in rows):
             await db.execute(
                 "ALTER TABLE groups ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1"
+            )
+
+    async def _ensure_groups_persona(self, db: aiosqlite.Connection) -> None:
+        cursor = await db.execute("PRAGMA table_info(groups)")
+        rows = await cursor.fetchall()
+        await cursor.close()
+        if not any(row["name"] == "persona" for row in rows):
+            await db.execute(
+                f"ALTER TABLE groups ADD COLUMN persona TEXT NOT NULL "
+                f"DEFAULT '{DEFAULT_PERSONA}'"
             )
 
     async def _ensure_dimensions(self, db: aiosqlite.Connection) -> None:

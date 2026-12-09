@@ -36,6 +36,12 @@ from .context import ContextBuilder
 from .meme import MemeProvider
 from .memory import MemoryWriter
 from .models import Message as MemoryMessage
+from .personas import (
+    PERSONAS,
+    persona_name,
+    persona_prompt,
+    resolve_persona,
+)
 from .replies import ReplyCoordinator
 from .store import MemoryStore
 from .tts import TTSClient
@@ -170,6 +176,12 @@ async def _record_bot_reply(bot: Bot, group_id: int, text: str) -> None:
     )
 
 
+async def _group_system_prompt(group_id: int) -> str:
+    """把当前群选择的人格转换成系统提示词。"""
+    key = await store.get_persona(group_id)
+    return persona_prompt(key, config.group_chat_memory_system_prompt)
+
+
 async def _reply_permissions(group_id: int, user_id: int) -> tuple[bool, bool]:
     """返回 (能否语音, 能否视频)；两项都只由 /语音名单 决定。"""
     member = await store.is_voice_member(group_id, user_id)
@@ -222,7 +234,9 @@ def _video_message(video: BilibiliVideo) -> Message:
 async def reply(group_id: int, message: MemoryMessage) -> None:
     bot = _bots[group_id]
     try:
-        context = await context_builder.build(group_id, message.text)
+        context = await context_builder.build(
+            group_id, message.text, system_prompt=await _group_system_prompt(group_id)
+        )
         response = await chat_client.complete(
             context, message.text, session_id=f"group:{group_id}"
         )
@@ -567,6 +581,13 @@ group_switch_matcher = on_command(
     priority=-1001,
     block=True,
 )
+persona_matcher = on_command(
+    "人格",
+    aliases={"切换人格"},
+    rule=_eligible_group_message,
+    priority=-1001,
+    block=True,
+)
 superuser_reply_matcher = on_command(
     "超管必回", rule=_eligible_group_message, priority=-1001, block=True
 )
@@ -717,6 +738,31 @@ async def handle_group_switch(
     await group_switch_matcher.finish(INVALID_GROUP_SWITCH)
 
 
+@persona_matcher.handle()
+async def handle_persona(
+    bot: Bot,
+    event: GroupMessageEvent,
+    args: Annotated[Message, CommandArg()],
+) -> None:
+    if not await SUPERUSER(bot, event):
+        await persona_matcher.finish(PERMISSION_DENIED)
+
+    names = "、".join(persona.name for persona in PERSONAS.values())
+    text = args.extract_plain_text().strip()
+    if not text:
+        current = await store.get_persona(event.group_id)
+        await persona_matcher.finish(
+            f"当前群人格：{persona_name(current)}\n可切换：{names}"
+        )
+
+    persona = resolve_persona(text)
+    if persona is None:
+        await persona_matcher.finish(f"没有这个人格，可用：{names}。")
+
+    await store.set_persona(event.group_id, persona.key)
+    await persona_matcher.finish(f"已切换当前群人格：{persona.name}。")
+
+
 def _target_user_ids(args: Message) -> list[int]:
     """从命令参数中提取目标 QQ：支持 @ 群友和直接写号码。"""
     targets: list[int] = []
@@ -837,7 +883,9 @@ async def handle_voice(bot: Bot, event: GroupMessageEvent) -> None:
 
     _bots[event.group_id] = bot
     try:
-        context = await context_builder.build(event.group_id, source)
+        context = await context_builder.build(
+            event.group_id, source, system_prompt=await _group_system_prompt(event.group_id)
+        )
         response = await chat_client.complete(
             context, source, session_id=f"group:{event.group_id}"
         )

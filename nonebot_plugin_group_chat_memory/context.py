@@ -34,13 +34,19 @@ class ContextBuilder:
         self._store = store
         self._embedding = embedding
 
-    async def build(self, group_id: int, query: str) -> ChatContext:
+    async def build(
+        self, group_id: int, query: str, *, system_prompt: str = ""
+    ) -> ChatContext:
         """构建一次回复所需的上下文；Embedding 或检索失败不影响最近消息。"""
         recent, chunks = await asyncio.gather(
             self._store.recent_messages(group_id, self._config.group_chat_memory_recent_messages),
             self._long_term_chunks(group_id, query),
         )
-        return ChatContext(recent_messages=recent, long_term_chunks=chunks)
+        return ChatContext(
+            recent_messages=recent,
+            long_term_chunks=chunks,
+            system_prompt=system_prompt,
+        )
 
     async def _long_term_chunks(self, group_id: int, query: str) -> list[Chunk]:
         """在独立短超时内完成查询向量与检索，超时或失败都降级为空列表。"""
@@ -90,8 +96,12 @@ def build_chat_messages(
         sections.append(f"{RECENT_SECTION_TITLE}\n" + "\n".join(recent_lines))
     sections.append(current_block)
 
+    persona_prompt = (
+        context.system_prompt.strip()
+        or config.group_chat_memory_system_prompt.strip()
+    )
     system_prompt = "\n\n".join(
-        part for part in (config.group_chat_memory_system_prompt.strip(), SPEAKER_GUIDE) if part
+        part for part in (persona_prompt, SPEAKER_GUIDE) if part
     )
     return [
         {"role": "system", "content": system_prompt},
